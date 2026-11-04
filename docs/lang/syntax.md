@@ -49,7 +49,7 @@ fn fib(n: int) -> int {
 
 ```
 program     := item*
-item        := attr* 'pub'? ( fn_decl | global_decl | const_decl | struct_decl | enum_decl | impl_decl | objective_decl )
+item        := attr* 'pub'? ( fn_decl | global_decl | const_decl | struct_decl | enum_decl | impl_decl | objective_decl | selector_decl | macro_decl )
              | import_decl                                       // `pub import` is an error
 import_decl := 'import' IDENT ('::' IDENT)* ['as' IDENT] ';'    // the module a/b -> a/b.slab
              | 'import' IDENT ('::' IDENT)* '::' '{' IDENT (',' IDENT)* [','] '}' ';'   // items
@@ -65,15 +65,18 @@ enum_decl   := 'enum' IDENT ['<' IDENT (',' IDENT)* '>'] '{' variant (',' varian
 variant     := IDENT ['(' type (',' type)* [','] ')']          // payload types; named fields: not yet
 type        := ['const'] [path '::'] IDENT ['<' type (',' type)* '>'] | '(' ')'   // '()' is the unit type
 field_decl  := IDENT ':' type
+selector_decl  := 'selector' IDENT ['(' [IDENT (',' IDENT)* [',']] ')'] '=' SELECTOR ';'   // `selector` is a word only here
+macro_decl     := 'macro' IDENT '(' [IDENT (',' IDENT)* [',']] ')' block                    // `macro` is a word only here
 objective_decl := 'objective' IDENT '=' expr ';'        // expr: criteria string, e.g. "dummy"
 
 type        := [IDENT '::'] IDENT [ '<' type (',' type)* '>' ]   // int, bool, str, list<int>, Player, util::Point
 
 block       := '{' stmt* '}'
-stmt        := let_stmt | start_stmt | if_stmt | if_let_stmt | match_expr [';'] | while_stmt | loop_stmt | for_stmt
+stmt        := let_stmt | macro_call | start_stmt | if_stmt | if_let_stmt | match_expr [';'] | while_stmt | loop_stmt | for_stmt
              | 'return' [expr] ';' | 'break' ';' | 'continue' ';'
              | context_stmt | block
              | expr ( assign_op expr )? ';'
+macro_call  := IDENT '!' '(' [expr (',' expr)* [',']] ')' ';'     // a statement; replaced by the macro's body
 start_stmt  := 'start' call ';'          // `start` and `task` are words only here (before a name / before `fn`), not reserved
 let_stmt    := 'let' ['mut'] IDENT [':' type] '=' expr ';'
 assign_op   := '=' | '+=' | '-=' | '*=' | '/=' | '%='     // target: name, field access or index

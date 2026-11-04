@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Named selectors and statement macros, expanded at compile time (no extra commands): `selector near(r) = @e[distance=..$r];` used as `near(5)`, and `macro heal(who, n) { .. }` used as `heal!(@s, 4);`. `pub` ones can be imported by name. `as`, `at`, `be`, `in` and `rotated as` now accept a call as their target. See the guide "Selectors and macros of your own".
+
 ## [0.2.0] - 2026-11-03
 
 - **`slab test` is new and has so far been checked on Linux only**; macOS and Windows reports are welcome.

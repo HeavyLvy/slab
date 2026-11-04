@@ -136,6 +136,15 @@ impl Lint {
                 }
             }
             ItemKind::Objective { name, .. } => self.name("objective", name, Style::Snake),
+            ItemKind::Selector(d) => {
+                self.name("selector", &d.name, Style::Snake);
+                d.params.iter().for_each(|p| self.name("parameter", p, Style::Snake));
+            }
+            ItemKind::Macro(d) => {
+                self.name("macro", &d.name, Style::Snake);
+                d.params.iter().for_each(|p| self.name("parameter", p, Style::Snake));
+                self.block(&d.body);
+            }
             ItemKind::Import(_) => {}
         }
     }
@@ -196,6 +205,7 @@ impl Lint {
             StmtKind::Context { body, .. } => self.block(body),
             StmtKind::Block(b) => self.block(b),
             StmtKind::Start(e) | StmtKind::Expr(e) => self.expr(e),
+            StmtKind::MacroCall { args, .. } => args.iter().for_each(|a| self.expr(a)),
         }
     }
 

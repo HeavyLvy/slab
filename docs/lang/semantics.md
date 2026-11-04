@@ -98,3 +98,13 @@ Methods: `list.push(x)` (needs a mutable place), `list.len()`, `str.len()`. Whet
 ## What the checker does not decide
 
 Backend limits (the 65536-commands-per-tick loop ceiling, dynamic list indexing, variable coordinates, comparing strings) are reported by `codegen`, not here (`docs/lang/codegen.md`). Names are checked case-sensitively; mangling to the IR's `[a-z0-9_]+` names (and avoiding collisions after lowercasing) happens in the HIR -> IR translation.
+
+## Named selectors and macros
+
+Both are expanded **before the checker runs** (`src/expand.rs`): the checker never sees a `selector` or a `macro`, only what they became. Guide: `docs/guide/reuse.md`.
+
+* `selector name[(params)] = @e[..];` declares a selector. A use is the name (`guards`) or a call (`near(5)`, `near(n * 2)`), anywhere a selector literal may stand. The parameters appear in the options as `$param` or `${expression}`, like any selector variable; at a use they are replaced by the arguments written there. An argument that is an integer or a plain word (`[A-Za-z0-9_.+:/-]`) is written straight into the selector's text, so it costs no macro call at run time and is validated at compile time; any other expression becomes a run-time hole as before. A variable (a `let`, `for`, parameter or pattern name) of the same name in the function wins over the selector.
+* `macro name(params) { body }` declares statements; `name!(args);` is replaced by a **block** holding the body. Every use of a parameter in the body (as a name, also inside a selector's `${}`) is replaced by the argument expression, so an argument is **pasted, not evaluated once**: a parameter used twice runs its argument twice. Parameters are untyped; the pasted code is checked in the module of the call, and a `let` in the body is local to the block. Macros may call other macros, to a depth of 32 (a recursive macro is an error). Statement macros only: no value, no `return` of the caller's function is special (a `return` in the body returns from the function it was pasted into).
+* **Names in the body** mean what they mean in the module of the call, except macros and selectors, which mean what they mean in the module where the macro was written (so a `pub macro` may use private helpers).
+* **Visibility**: `pub selector` and `pub macro` are shared like functions: `import util::{near, heal};` or `import util::*;`. They are not reached as `util::near`. They share a namespace with the module's functions, globals, constants and types: a name may not be declared twice.
+* **Errors point at the call.** Everything pasted in gets the position of the use, so a mistake in a macro's body is reported on the line that used it (the message names the problem, not the macro).

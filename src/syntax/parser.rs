@@ -369,6 +369,24 @@ impl Parser {
                 f.is_task = true;
                 ItemKind::Fn(f)
             }
+            Tok::Ident(w) if w == "macro" && matches!(self.peek_at(1), Tok::Ident(_)) && self.peek_at(2) == &Tok::LParen => {
+                self.next();
+                let name = self.ident("a macro name")?;
+                let params = self.name_list("a parameter name")?;
+                ItemKind::Macro(MacroDecl { name, params, body: self.block()? })
+            }
+            Tok::Ident(w) if w == "selector" && matches!(self.peek_at(1), Tok::Ident(_)) && matches!(self.peek_at(2), Tok::Eq | Tok::LParen) => {
+                self.next();
+                let name = self.ident("a selector name")?;
+                let params = if self.at(&Tok::LParen) { self.name_list("a parameter name")? } else { Vec::new() };
+                self.expect(&Tok::Eq)?;
+                let value = self.expr(FREE)?;
+                self.expect_semi()?;
+                match value.kind {
+                    ExprKind::Selector(lit) => ItemKind::Selector(SelectorDecl { name, params, lit, lit_span: value.span }),
+                    _ => return Err(Diagnostic::new("a `selector` is written as a selector: `selector guards = @e[tag=guard];`", value.span)),
+                }
+            }
             Tok::Kw(Kw::Global) => {
                 self.next();
                 ItemKind::Global(self.var_decl()?)
@@ -388,9 +406,23 @@ impl Parser {
                 self.expect_semi()?;
                 ItemKind::Objective { name, criteria }
             }
-            _ => return self.unexpected("an item (`fn`, `task`, `global`, `const`, `struct`, `enum`, `impl`, `objective` or `import`)"),
+            _ => return self.unexpected("an item (`fn`, `task`, `global`, `const`, `struct`, `enum`, `impl`, `objective`, `selector`, `macro` or `import`)"),
         };
         Ok(Item { attrs, public, kind, span: start.to(self.prev_span()) })
+    }
+
+    /// `(a, b, c)`: names only, for the parameters of a `macro` or a `selector`.
+    fn name_list(&mut self, what: &str) -> R<Vec<Ident>> {
+        self.expect(&Tok::LParen)?;
+        let mut names = Vec::new();
+        while !self.at(&Tok::RParen) {
+            names.push(self.ident(what)?);
+            if !self.eat(&Tok::Comma) {
+                break;
+            }
+        }
+        self.expect(&Tok::RParen)?;
+        Ok(names)
     }
 
     /// `import a::b;`  `import a::b as c;`  `import a::b::{x, y};`
@@ -657,6 +689,21 @@ impl Parser {
                 self.let_rest(name, mutable)
             }
             Tok::Kw(Kw::If) => return self.if_stmt(),
+            Tok::Ident(_) if self.peek_at(1) == &Tok::Bang && self.peek_at(2) == &Tok::LParen => {
+                let name = self.ident("a macro name")?;
+                self.expect(&Tok::Bang)?;
+                self.expect(&Tok::LParen)?;
+                let mut args = Vec::new();
+                while !self.at(&Tok::RParen) {
+                    args.push(self.expr(FREE)?);
+                    if !self.eat(&Tok::Comma) {
+                        break;
+                    }
+                }
+                self.expect(&Tok::RParen)?;
+                self.expect_semi()?;
+                StmtKind::MacroCall { name, args }
+            }
             Tok::Ident(w) if w == "start" && matches!(self.peek_at(1), Tok::Ident(_)) => {
                 self.next();
                 let call = self.expr(FREE)?;
@@ -918,15 +965,16 @@ impl Parser {
                 _ => unreachable!(),
             };
             let kind = match kw {
-                Kw::As => CtxKind::As(self.expr_operand()?),
-                Kw::At => CtxKind::At(self.expr_operand()?),
-                Kw::Be => CtxKind::Be(self.expr_operand()?),
-                Kw::In => CtxKind::In(self.expr_operand()?),
+                // one operand each, so it may be a call: `as near(5) { .. }` (a named selector)
+                Kw::As => CtxKind::As(self.expr(HEAD)?),
+                Kw::At => CtxKind::At(self.expr(HEAD)?),
+                Kw::Be => CtxKind::Be(self.expr(HEAD)?),
+                Kw::In => CtxKind::In(self.expr(HEAD)?),
                 Kw::Positioned => CtxKind::Positioned([self.expr_operand()?, self.expr_operand()?, self.expr_operand()?]),
                 Kw::Facing => CtxKind::Facing([self.expr_operand()?, self.expr_operand()?, self.expr_operand()?]),
                 Kw::Rotated if self.at_kw(Kw::As) => {
                     self.next();
-                    CtxKind::RotatedAs(self.expr_operand()?)
+                    CtxKind::RotatedAs(self.expr(HEAD)?)
                 }
                 Kw::Rotated => CtxKind::Rotated([self.expr_operand()?, self.expr_operand()?]),
                 Kw::Align => CtxKind::Align(self.ident("axes such as `xz`")?),

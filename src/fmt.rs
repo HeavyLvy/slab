@@ -219,6 +219,10 @@ impl<'a> Formatter<'a> {
     /// Whether a space goes between two neighbouring tokens on one line.
     fn space(&self, p: usize, c: usize) -> bool {
         let (a, b) = (self.tok(p), self.tok(c));
+        // `heal!(..)`: the `!` of a macro call hugs its name
+        if matches!(b, Tok::Bang) && matches!(a, Tok::Ident(_)) && self.toks.get(c + 1).is_some_and(|t| t.tok == Tok::LParen) {
+            return false;
+        }
         if matches!(
             b,
             Tok::RParen
@@ -540,6 +544,11 @@ mod tests {
             fmt("fn f(){\nmatch x{\nSome(v) if v>1=>{ say(\"a\"); }\n_ =>say(\"b\"),\n}\n}"),
             "fn f() {\n    match x {\n        Some(v) if v > 1 => { say(\"a\"); }\n        _ => say(\"b\"),\n    }\n}\n"
         );
+    }
+
+    #[test]
+    fn macros_and_selector_items() {
+        assert_eq!(fmt("macro  heal(who,amount){effect::give(who,\"x\",amount);}\nselector near( r )=@e[distance=..$r];\nfn f(){heal ! (@s,5);heal!(@s,5);if !ok{}}"), "macro heal(who, amount) { effect::give(who, \"x\", amount); }\nselector near(r) = @e[distance=..$r];\nfn f() { heal!(@s, 5); heal!(@s, 5); if !ok {} }\n");
     }
 
     #[test]

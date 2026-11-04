@@ -53,9 +53,22 @@ pub fn check(program: &ast::Program) -> Result<Checked, Report> {
 /// Checks a whole project. Module 0 must be the root (`main.slab`). All errors found are
 /// reported together, ordered by file and position.
 pub fn check_modules(modules: &[ModuleInput]) -> Result<Checked, Report> {
-    let mut c = Checker::new(modules);
+    // `selector` and `macro` are pasted in first: the checker only sees what they expand to
+    let expanded = crate::expand::expand(modules);
+    let (inputs, early) = with_expansion(modules, &expanded);
+    let mut c = Checker::new(&inputs);
+    c.errors.extend(early);
     c.run();
     c.finish()
+}
+
+/// The modules as the checker should see them: the expanded programs, when there was anything to
+/// expand, and the errors of the expansion.
+fn with_expansion<'a>(modules: &'a [ModuleInput<'a>], expanded: &'a Option<(Vec<ast::Program>, Vec<Diagnostic>)>) -> (Vec<ModuleInput<'a>>, Vec<Diagnostic>) {
+    match expanded {
+        Some((programs, errors)) => (modules.iter().zip(programs).map(|(m, p)| ModuleInput { name: m.name, file: m.file, program: p, std: m.std }).collect(), errors.clone()),
+        None => (modules.iter().map(|m| ModuleInput { name: m.name, file: m.file, program: m.program, std: m.std }).collect(), Vec::new()),
+    }
 }
 
 /// The result of [`check_modules_tolerant`]: everything the checker found, including whatever
@@ -71,7 +84,10 @@ pub struct Tolerant {
 
 /// [`check_modules`] without the all-or-nothing contract.
 pub fn check_modules_tolerant(modules: &[ModuleInput]) -> Tolerant {
-    let mut c = Checker::new(modules);
+    let expanded = crate::expand::expand(modules);
+    let (inputs, early) = with_expansion(modules, &expanded);
+    let mut c = Checker::new(&inputs);
+    c.errors.extend(early);
     c.run();
     let key = |d: &Diagnostic| (d.file, d.span.start);
     c.errors.sort_by_key(key);
@@ -620,6 +636,8 @@ impl<'a> Checker<'a> {
                     }
                 }
                 ast::ItemKind::Import(_) => {}
+                // expanded away before the checker runs (`crate::expand`)
+                ast::ItemKind::Selector(_) | ast::ItemKind::Macro(_) => {}
             }
         }
     }
@@ -2201,6 +2219,14 @@ impl<'a> Checker<'a> {
             }
             K::Context { clauses, body } => self.context_stmt(clauses, body),
             K::Block(b) => Stmt::Block(self.block(b)),
+            K::MacroCall { name, args } => {
+                // `expand` replaces every macro call it knows; this one has no macro
+                self.error_hint(name.span, format!("unknown macro `{}!`", name.name), "declare it with `macro name(params) { .. }`");
+                args.iter().for_each(|a| {
+                    self.expr(a, None);
+                });
+                Stmt::Expr(Expr::error(s.span))
+            }
             K::Start(call) => {
                 let ast::ExprKind::Call { callee, args } = &call.kind else { return Stmt::Expr(Expr::error(call.span)) };
                 self.starting = true;

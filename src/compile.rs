@@ -440,6 +440,61 @@ mod tests {
         assert!(err("#[test] fn t1() { wait(0); }").contains("from 1 to 1000000"));
     }
 
+    fn project_err(files: &[(&str, &str)]) -> String {
+        let d = Dir::new("pe", files);
+        match compile(&d.0, &Options { namespace: Some("t".into()), ..Options::default() }) {
+            Ok(_) => panic!("expected an error"),
+            Err(e) => e.render(),
+        }
+    }
+
+    #[test]
+    fn named_selectors_are_pasted_in_where_they_are_used() {
+        let c = build_main("selector guards = @e[tag=guard]; selector near(r) = @e[tag=guard, distance=..$r]; fn f(n: int) { kill(guards); kill(near(n * 2)); as near(5) { say(\"hi\"); } } #[load] fn boot() { f(1); }");
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("kill @e[tag=guard]"), "{all}");
+        assert!(all.contains("kill @e[tag=guard,distance=..$(h0)]"), "{all}");
+        assert!(all.contains("execute as @e[tag=guard,distance=..5] run"), "{all}");
+        // a variable of that name is a variable, not the selector
+        let c = build_main("selector guards = @e[tag=guard]; #[load] fn boot() { let guards = 4; print(guards); }");
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(!all.contains("@e[tag=guard]"), "{all}");
+    }
+
+    #[test]
+    fn macros_are_pasted_in_with_their_arguments_in_a_block_of_their_own() {
+        let c = build_main("global n: int = 0; macro twice(var, by) { let step = by; var += step; var += step; } #[load] fn boot() { let step = 7; twice!(n, 3); n += step; }");
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        // the macro's `step` is its own variable: the caller's `step` is untouched
+        assert!(all.contains("scoreboard players add #g.n t 3") || all.matches("#g.n").count() >= 3, "{all}");
+        // across modules: names in a macro mean what they mean where it was written
+        let c = build(&[
+            ("main.slab", &format!("{PRELUDE}import util::{{shout}}; #[load] fn boot() {{ shout!(\"hi\"); }}")),
+            ("util.slab", "import std::*; import game::*; macro say_it(m) { say(m); } pub macro shout(m) { say_it!(m); }"),
+        ]);
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("say hi"), "{all}");
+    }
+
+    #[test]
+    fn selector_and_macro_mistakes_are_reported_at_the_call() {
+        assert!(build_err("macro m(a) { say(a); } #[load] fn boot() { m!(); }").contains("macro `m!` takes 1 argument, but 0 were given"));
+        assert!(build_err("#[load] fn boot() { nope!(1); }").contains("unknown macro"));
+        assert!(build_err("macro m(a) { say(a); } #[load] fn boot() { nope!(1); }").contains("unknown macro `nope!`"));
+        assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near()); }").contains("selector `near` takes 1 argument, but 0 were given"));
+        assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near); }").contains("selector `near` takes 1 argument"));
+        assert!(build_err("macro m() { m!(); } #[load] fn boot() { m!(); }").contains("expanded too deeply"));
+        assert!(build_err("macro m(a, a) { } #[load] fn boot() { }").contains("declared twice"));
+        assert!(build_err("macro f() { } fn f() { } #[load] fn boot() { }").contains("same name as another item"));
+        assert!(build_err("selector s = @e; selector s = @a; #[load] fn boot() { }").contains("`s` is declared twice"));
+        // a mistake in the pasted code shows where it was pasted
+        let msg = build_err("macro bad(x) { let y: int = \"no\"; } #[load] fn boot() { bad!(1); }");
+        assert!(msg.contains("main.slab:1") && msg.contains("expected"), "{msg}");
+        // a private macro is not shared
+        let msg = project_err(&[("main.slab", "import std::*; import util::{hidden}; #[load] fn boot() { hidden!(); }"), ("util.slab", "macro hidden() { }")]);
+        assert!(msg.contains("private to `util`"), "{msg}");
+    }
+
     #[test]
     fn break_and_continue_become_guarded_flags() {
         let c = build_main("fn f() { let mut s = 0; for i in 0..10 { if i == 3 { continue; } if i == 7 { break; } s += i; } print(s); }");

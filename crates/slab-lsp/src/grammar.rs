@@ -46,6 +46,7 @@ pub fn tm_language() -> Value {
             { "include": "#control-keywords" },
             { "include": "#context-keywords" },
             { "include": "#task-keywords" },
+            { "include": "#macro-call" },
             { "include": "#boolean-keywords" },
             { "include": "#builtins" },
             { "include": "#builtin-modules" },
@@ -215,9 +216,17 @@ fn repository() -> Map<String, Value> {
     r.insert(
         "task-keywords".into(),
         json!({
-            "comment": "task fn, and start before a task's name: contextual, not reserved",
-            "match": r"\b(?:task(?=\s+fn\b)|start(?=\s+[A-Za-z_]))",
+            "comment": "task fn, start before a task's name, macro and selector before a name: contextual, not reserved",
+            "match": r"\b(?:task(?=\s+fn\b)|start(?=\s+[A-Za-z_])|macro(?=\s+[A-Za-z_]\w*\s*\()|selector(?=\s+[A-Za-z_]\w*\s*[=(]))",
             "name": "keyword.declaration.slab",
+        }),
+    );
+    r.insert(
+        "macro-call".into(),
+        json!({
+            "comment": "name!( : the call of a macro",
+            "match": r"\b([A-Za-z_]\w*)(!)(?=\()",
+            "captures": { "1": { "name": "entity.name.function.macro.slab" }, "2": { "name": "keyword.operator.macro.slab" } },
         }),
     );
     r.insert(

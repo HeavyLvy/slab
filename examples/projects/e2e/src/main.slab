@@ -5,6 +5,7 @@ import game::*;
 import mathx;
 import maps::arena;
 import mathx::{Pair, square};
+import reuse::{reuse_bump, reuse_count_into, reuse_inc, reuse_markers, reuse_scope, reuse_tag, reuse_tagged};
 
 objective pts = "dummy";
 
@@ -117,6 +118,13 @@ global r_impl_res_or: int = 0;
 global r_impl_res_conv: int = 0;
 global r_impl_unwrap_none: int = 9;
 global r_impl_unwrap_some: int = 0;
+global r_reuse_sel: int = 0;
+global r_reuse_param: int = 0;
+global r_reuse_bump: int = 0;
+global r_reuse_count: int = 0;
+global r_reuse_inc: int = 0;
+global r_reuse_scope: int = 0;
+global r_reuse_tag: int = 0;
 global r_pos_x: int = 0;
 global r_pos_y: int = 0;
 global r_pos_z: int = 0;
@@ -414,6 +422,35 @@ fn tenth() {
 }
 
 // Not an entry point: the harness runs it with `/function e2e:world_test`.
+// Named selectors and macros (reuse.slab): pasted in, so the markers are found by the selector item
+// and the macros change the variables of this function.
+fn reuse_test() {
+    let a = summon("minecraft:marker", 1, 90, 1);
+    let b = summon("minecraft:marker", 2, 90, 1);
+    let c = summon("minecraft:marker", 3, 90, 1);
+    reuse_tag!(a, "reuse");
+    reuse_tag!(b, "reuse");
+    reuse_tag!(c, "reuse");
+    reuse_tag!(c, "reuse_c");
+    let mut n = 0;
+    for _m in reuse_markers {
+        n += 1;
+    }
+    r_reuse_sel = n;
+    let mut only_c = 0;
+    for _m in reuse_tagged("reuse_c") {
+        only_c += 1;
+    }
+    r_reuse_param = only_c;
+    reuse_bump!(r_reuse_bump, 5);
+    reuse_count_into!(reuse_markers, r_reuse_count);
+    reuse_inc!(r_reuse_inc);
+    let mine = 1;
+    reuse_scope!();
+    r_reuse_scope = mine;
+    if exists(reuse_tagged("reuse_c")) { r_reuse_tag = 1; }
+}
+
 fn world_test() {
     // explicit coordinates: the console runs at the world spawn, which differs per world, so
     // "here" may not be in the chunk the harness force-loads (chunk 0 0)
@@ -445,6 +482,7 @@ fn world_test() {
     }
 
     entity_test();
+    reuse_test();
     double_world_test();
     motion_world_test();
     start marker_ring(summon("minecraft:marker", 8, 80, 8), 200);

@@ -81,6 +81,21 @@ pub fn each_ident(program: &ast::Program, out: &mut Vec<Hit>) {
                     w.stmt(s);
                 }
             }
+            ItemKind::Selector(s) => {
+                w.emit(s.name.span, &s.name.name, Role::Decl(crate::defs::DefKind::Fn));
+                for p in &s.params {
+                    w.emit(p.span, &p.name, Role::Param);
+                }
+            }
+            ItemKind::Macro(m) => {
+                w.emit(m.name.span, &m.name.name, Role::Decl(crate::defs::DefKind::Fn));
+                for p in &m.params {
+                    w.emit(p.span, &p.name, Role::Param);
+                }
+                for s in &m.body.stmts {
+                    w.stmt(s);
+                }
+            }
             ItemKind::Global(v) => decl_var(&mut w, v, crate::defs::DefKind::Global),
             ItemKind::Const(v) => decl_var(&mut w, v, crate::defs::DefKind::Const),
             ItemKind::Struct(s) => {
@@ -193,6 +208,12 @@ impl Walker<'_> {
                 }
             }
             StmtKind::Start(call) => self.expr(call, Role::Plain),
+            StmtKind::MacroCall { name, args } => {
+                self.emit(name.span, &name.name, Role::Callee);
+                for a in args {
+                    self.expr(a, Role::Plain);
+                }
+            }
             StmtKind::IfLet { pat, value, then, els } => {
                 self.pattern(pat);
                 self.expr(value, Role::Plain);
@@ -404,7 +425,12 @@ pub fn each_expr<'a>(program: &'a ast::Program, f: &mut impl FnMut(&'a ast::Expr
                     }
                 }
             }
-            ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Import(_) => {}
+            ItemKind::Macro(m) => {
+                for s in &m.body.stmts {
+                    stmt(s, f);
+                }
+            }
+            ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Import(_) | ItemKind::Selector(_) => {}
         }
     }
 }
@@ -427,6 +453,7 @@ fn stmt<'a>(s: &'a ast::Stmt, f: &mut impl FnMut(&'a ast::Expr)) {
             }
         }
         StmtKind::Start(call) => visit(call, f),
+        StmtKind::MacroCall { args, .. } => args.iter().for_each(|a| visit(a, f)),
         StmtKind::IfLet { value, then, els, .. } => {
             visit(value, f);
             block(then, f);
