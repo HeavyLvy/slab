@@ -5,6 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 - Named selectors and statement macros, expanded at compile time (no extra commands): `selector near(r) = @e[distance=..$r];` used as `near(5)`, and `macro heal(who, n) { .. }` used as `heal!(@s, 4);`. `pub` ones can be imported by name. `as`, `at`, `be`, `in` and `rotated as` now accept a call as their target. See the guide "Selectors and macros of your own".
+- **No two names alike**: a variable can no longer reuse the name of another variable that is visible (shadowing is an error now), nor the name of an item of its module, nor of a selector or macro; selectors, macros and their parameters follow the same rule.
 
 ## [0.2.0] - 2026-11-03
 

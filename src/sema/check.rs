@@ -2079,6 +2079,14 @@ impl<'a> Checker<'a> {
     }
 
     fn declare_local(&mut self, name: &ast::Ident, ty: Ty, mutable: bool, is_param: bool) -> LocalId {
+        // no two names are ever visible at once under the same spelling: a variable cannot reuse the
+        // name of another variable of the function (in any enclosing block, parameters included; two
+        // parameters are reported with the signature), nor of an item the module can see
+        if !is_param && self.fctx().scopes.iter().any(|s| s.contains_key(&name.name)) {
+            self.error_hint(name.span, format!("`{}` is already declared in this function", name.name), "use another name for one of them (the variables of a macro's body count too)");
+        } else if self.name_taken(self.cur, &name.name) && !self.mods[self.cur].std {
+            self.error_hint(name.span, format!("`{}` is already the name of an item in this module", name.name), "use another name for the variable");
+        }
         let ctx = self.fctx();
         let id = LocalId(ctx.locals.len());
         ctx.locals.push(LocalInfo { name: name.name.clone(), ty, mutable, span: name.span });

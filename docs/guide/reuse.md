@@ -31,7 +31,9 @@ a selector anywhere else. They are filled in with the arguments of the use.
 * A **number or a plain word** as an argument (`close_guards(10)`, `with_tag("boss")`) is written straight into
   the selector. Any other expression (`close_guards(n * 2)`) is worked out when the command runs, like a
   selector variable always was.
-* A variable with the same name as a selector is that variable, not the selector.
+* **No two names alike.** A selector or a macro has its own name: a variable, a function, a constant or anything else
+  in the same module may not be called the same, and neither may the parameters of a selector or macro or the
+  variables inside a macro's body. The compiler says so, rather than quietly choosing one.
 * A selector item is one selector: to combine two, write them out.
 
 ## Macros
@@ -61,8 +63,9 @@ The rules are simple, and a little different from a function:
 * **The parameters have no types.** They can be anything: a selector (`@s`), a number, a name of a variable
   that the macro assigns, a string. The pasted code is checked as if you had written it there, so a mistake
   is reported **on the line of the call**.
-* **The body is a block of its own.** A `let` inside it does not exist after the call, and cannot clash with
-  your variables.
+* **The body is a block of its own.** A `let` inside it does not exist after the call. Since no two names may be
+  alike, a variable in the body that has the name of a variable you can already see at the call is an error at
+  the call: give the macro's variables unusual names.
 * **A macro is statements**, not a value. It cannot be used inside an expression.
 * A macro may use other macros and selectors (but not itself: a macro that calls itself is an error).
 

@@ -781,20 +781,20 @@ data remove storage demo:macro h0
 `$name` and `${expression}` in a selector option are macro holes too:
 
 ```slab show=f,f/m0
-fn f(tag: str, r: int) {
-    kill(@e[tag=$tag, distance=..${r * 2}]);
+fn f(who: str, r: int) {
+    kill(@e[tag=$who, distance=..${r * 2}]);
 }
 ```
 ```mcfunction
 # function demo:f
 scoreboard players operation #f.v_hv demo = #f.v_r demo
 scoreboard players operation #f.v_hv demo *= #c_2 demo
-data modify storage demo:macro h0 set from storage demo:vars f.v_tag
+data modify storage demo:macro h0 set from storage demo:vars f.v_who
 execute store result storage demo:macro h1 int 1 run scoreboard players get #f.v_hv demo
 function demo:f/m0 with storage demo:macro
 data remove storage demo:macro h0
 data remove storage demo:macro h1
-data remove storage demo:vars f.v_tag
+data remove storage demo:vars f.v_who
 
 # function demo:f/m0
 $kill @e[tag=$(h0),distance=..$(h1)]

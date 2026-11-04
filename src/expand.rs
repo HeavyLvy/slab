@@ -87,23 +87,54 @@ pub fn expand(modules: &[ModuleInput]) -> Option<(Vec<Program>, Vec<Diagnostic>)
             let ItemKind::Import(imp) = &item.kind else { continue };
             let path = imp.path.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().join("::");
             let Some(theirs) = declared.get(&path) else { continue };
-            let mut take = |name: &Ident, strict: bool| match theirs.get(&name.name) {
-                Some(def) if def.public => {
-                    seen.entry(name.name.clone()).or_insert_with(|| def.clone());
-                }
-                Some(_) if strict => errors.push(Diagnostic::new(format!("`{}` is private to `{path}`", name.name), name.span).hint("write `pub` in front of it to share it").in_file(m.file)),
+            let here = imp.path.last().map_or_else(Span::default, |p| p.span);
+            let mut take = |name: &str, span: Span, strict: bool| match theirs.get(name) {
+                Some(def) if def.public => match seen.get(name) {
+                    // no two names alike: not an own one, not one imported from elsewhere
+                    Some(earlier) if !Rc::ptr_eq(earlier, def) => errors.push(Diagnostic::new(format!("`{name}` is already the name of a selector or macro of {}", if earlier.module == m.name { "this module".to_owned() } else { format!("`{}`", earlier.module) }), span).hint("import only one of them, or rename one").in_file(m.file)),
+                    Some(_) => {}
+                    None if taken_here(m.program, name) => errors.push(Diagnostic::new(format!("`{name}` is already the name of an item in this module"), span).hint("rename the item, or leave the import out").in_file(m.file)),
+                    None => {
+                        seen.insert(name.to_owned(), def.clone());
+                    }
+                },
+                Some(_) if strict => errors.push(Diagnostic::new(format!("`{name}` is private to `{path}`"), span).hint("write `pub` in front of it to share it").in_file(m.file)),
                 _ => {}
             };
             if let Some(names) = &imp.items {
-                names.iter().for_each(|n| take(n, true));
+                names.iter().for_each(|n| take(&n.name, n.span, true));
             }
             if imp.glob {
                 for name in theirs.keys() {
-                    take(&Ident { name: name.clone(), span: Span::default() }, false);
+                    take(name, here, false);
                 }
             }
         }
         visible.insert(m.name.to_owned(), Rc::new(seen));
+    }
+
+    // a macro's or selector's parameters, and the variables of a macro's body, may not be named like
+    // anything the module can see
+    for m in modules.iter().filter(|m| !m.std) {
+        let vis = &visible[m.name];
+        for item in &m.program.items {
+            let (what, name, params, body): (&str, &Ident, &[Ident], Option<&Block>) = match &item.kind {
+                ItemKind::Selector(d) => ("selector", &d.name, &d.params, None),
+                ItemKind::Macro(d) => ("macro", &d.name, &d.params, Some(&d.body)),
+                _ => continue,
+            };
+            let mut names: Vec<(String, Span)> = params.iter().map(|p| (p.name.clone(), p.span)).collect();
+            if let Some(body) = body {
+                let mut b = Binds { names: Vec::new() };
+                b.block(&mut body.clone());
+                names.extend(b.names);
+            }
+            for (n, span) in names {
+                if vis.contains_key(&n) || taken_here(m.program, &n) {
+                    errors.push(Diagnostic::new(format!("`{n}` in {what} `{}` is already the name of an item or a macro or selector of this module", name.name), span).hint("use another name").in_file(m.file));
+                }
+            }
+        }
     }
 
     let mut out = Vec::new();
@@ -112,7 +143,7 @@ pub fn expand(modules: &[ModuleInput]) -> Option<(Vec<Program>, Vec<Diagnostic>)
             out.push(m.program.clone());
             continue;
         }
-        let mut ex = Expander { visible: visible[m.name].clone(), all: &visible, file: m.file, errors: &mut errors, depth: 0, bound: HashSet::new() };
+        let mut ex = Expander { visible: visible[m.name].clone(), all: &visible, file: m.file, errors: &mut errors, depth: 0 };
         let mut items = Vec::new();
         for item in &m.program.items {
             let mut item = item.clone();
@@ -132,10 +163,7 @@ pub fn expand(modules: &[ModuleInput]) -> Option<(Vec<Program>, Vec<Diagnostic>)
                 }
                 ItemKind::Fn(f) => ex.function(f),
                 ItemKind::Impl(i) => i.methods.iter_mut().for_each(|m| ex.function(&mut m.decl)),
-                ItemKind::Global(v) | ItemKind::Const(v) => {
-                    ex.bound.clear();
-                    ex.expr(&mut v.init);
-                }
+                ItemKind::Global(v) | ItemKind::Const(v) => ex.expr(&mut v.init),
                 ItemKind::Objective { criteria, .. } => ex.expr(criteria),
                 ItemKind::Struct(_) | ItemKind::Enum(_) => {}
             }
@@ -144,6 +172,10 @@ pub fn expand(modules: &[ModuleInput]) -> Option<(Vec<Program>, Vec<Diagnostic>)
         out.push(Program { items });
     }
     Some((out, errors))
+}
+
+fn taken_here(p: &Program, name: &str) -> bool {
+    p.items.iter().any(|i| item_name(&i.kind) == Some(name))
 }
 
 fn item_name(k: &ItemKind) -> Option<&str> {
@@ -165,8 +197,6 @@ struct Expander<'a> {
     file: usize,
     errors: &'a mut Vec<Diagnostic>,
     depth: usize,
-    /// Names of the function being expanded that are variables: they are not selectors.
-    bound: HashSet<String>,
 }
 
 impl Expander<'_> {
@@ -175,9 +205,15 @@ impl Expander<'_> {
     }
 
     fn function(&mut self, f: &mut FnDecl) {
-        let mut b = Binds { names: f.params.iter().map(|p| p.name.name.clone()).collect() };
+        // no two names alike: a variable may not be named like a selector or a macro
+        let mut b = Binds { names: f.params.iter().map(|p| (p.name.name.clone(), p.name.span)).collect() };
         b.block(&mut f.body.clone());
-        self.bound = b.names;
+        for (name, span) in b.names {
+            if let Some(def) = self.visible.get(&name) {
+                let what = if matches!(def.kind, DefKind::Selector(_)) { "selector" } else { "macro" };
+                self.error(span, format!("`{name}` is already the name of a {what}, so it cannot name a variable too"));
+            }
+        }
         self.block(&mut f.body);
     }
 
@@ -252,7 +288,7 @@ impl Visitor for Expander<'_> {
     fn expr(&mut self, e: &mut Expr) {
         match &mut e.kind {
             // `near(5)`: the arguments first, then the selector with them filled in
-            ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Ident(n) if !self.bound.contains(n) && self.is_selector(n)) => {
+            ExprKind::Call { callee, args } if matches!(&callee.kind, ExprKind::Ident(n) if self.is_selector(n)) => {
                 args.iter_mut().for_each(|a| self.expr(a));
                 let ExprKind::Ident(n) = &callee.kind else { return };
                 let (name, span, args) = (n.clone(), e.span, args.clone());
@@ -260,7 +296,7 @@ impl Visitor for Expander<'_> {
                     *e = expanded;
                 }
             }
-            ExprKind::Ident(n) if !self.bound.contains(n.as_str()) && self.is_selector(n) => {
+            ExprKind::Ident(n) if self.is_selector(n) => {
                 let (name, span) = (n.clone(), e.span);
                 if let Some(expanded) = self.selector(&name, None, span) {
                     *e = expanded;
@@ -404,15 +440,13 @@ impl Visitor for Subst<'_> {
 
 /// Every name a function body declares as a variable (`let`, `for`, patterns).
 struct Binds {
-    names: HashSet<String>,
+    names: Vec<(String, Span)>,
 }
 
 impl Binds {
     fn pat(&mut self, p: &Pattern) {
         match &p.kind {
-            PatKind::Ident(i) => {
-                self.names.insert(i.name.clone());
-            }
+            PatKind::Ident(i) => self.names.push((i.name.clone(), i.span)),
             PatKind::Variant { fields, .. } => fields.iter().for_each(|f| self.pat(f)),
             PatKind::Or(alts) => alts.iter().for_each(|a| self.pat(a)),
             _ => {}
@@ -423,12 +457,8 @@ impl Binds {
 impl Visitor for Binds {
     fn stmt(&mut self, s: &mut Stmt) {
         match &s.kind {
-            StmtKind::Let { name, .. } => {
-                self.names.insert(name.name.clone());
-            }
-            StmtKind::For { var, .. } => {
-                self.names.insert(var.name.clone());
-            }
+            StmtKind::Let { name, .. } => self.names.push((name.name.clone(), name.span)),
+            StmtKind::For { var, .. } => self.names.push((var.name.clone(), var.span)),
             StmtKind::IfLet { pat, .. } => self.pat(pat),
             _ => {}
         }

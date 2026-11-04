@@ -333,11 +333,11 @@ fn run_all() {
     // data parameters survive recursion
     r_recur_data = count_chars(3, "ab");
 
-    // shadowing
+    // an inner block has its own variables (and, since no two names are alike, its own names)
     let sh = 1;
     {
-        let sh = sh + 1;
-        r_shadow = sh;
+        let inner = sh + 1;
+        r_shadow = inner;
     }
     r_shadow = r_shadow * 10 + sh;
 
@@ -445,9 +445,10 @@ fn reuse_test() {
     reuse_bump!(r_reuse_bump, 5);
     reuse_count_into!(reuse_markers, r_reuse_count);
     reuse_inc!(r_reuse_inc);
-    let mine = 1;
     reuse_scope!();
-    r_reuse_scope = mine;
+    // the macro's own variable is gone after the call: the name is free again
+    let scoped = 1;
+    r_reuse_scope = scoped;
     if exists(reuse_tagged("reuse_c")) { r_reuse_tag = 1; }
 }
 
@@ -1007,13 +1008,13 @@ fn match_test() {
         Ok(n) => n,
         Err(_) => -9,
     };
-    // a statement match with block arms; a binding in an arm shadows an outer name
+    // a statement match with block arms; the binding of an arm is its own variable
     let mut hits = 0;
     let n = 3;
     match some_nine {
-        Some(n) => {
+        Some(nine) => {
             hits += 1;
-            r_match_shadow = n;
+            r_match_shadow = nine;
         }
         None => { hits += 100; }
     }
@@ -1052,8 +1053,8 @@ fn equality_test() {
     if eq_text == "glob" && eq_text != "other" { r_eq_lit_global = 1; }
     let tricky = "q\"\\$(x)'s";
     if tricky == "q\"\\$(x)'s" && tricky != "q\"\\$(y)'s" { r_eq_lit_special = 1; }
-    let names = ["a", "b"];
-    if names[1] == "b" && names[0] != "b" { r_eq_lit_elem = 1; }
+    let letters = ["a", "b"];
+    if letters[1] == "b" && letters[0] != "b" { r_eq_lit_elem = 1; }
 
     // ||, && and a loop condition re-evaluate the comparison each time
     let s = "x";
@@ -1201,13 +1202,13 @@ fn entity_test() {
     let q = summon("minecraft:marker", 11, 64, 11);
     tag::add(d, "forz");
     tag::add(q, "forz");
-    let mut n = 0;
+    let mut zs = 0;
     for z in @e[tag=forz] {
-        n += 1;
+        zs += 1;
         tp(z, 0, 90, 0);            // the named entity moves, not @s
         pts[z] = 7;                 // and carries its own score
     }
-    r_for_ent = n;
+    r_for_ent = zs;
     let mut standing = 0;
     as @e[type=minecraft:marker, x=0.5, y=90, z=0.5, distance=..0.5] { standing += 1; }
     r_for_moved = standing;
@@ -1216,10 +1217,10 @@ fn entity_test() {
 
     // kill one: its handle goes stale and every action on it fails (catchable)
     // `be e { }` is `as e at @s { }`: the block runs at the entity, so `~ ~5 ~` moves it up
-    let up = summon("minecraft:marker", 3, 90, 3);
-    tag::add(up, "bez");
-    be up { tp(@s, ~, ~5, ~); }
-    let up_at = up.position();
+    let riser = summon("minecraft:marker", 3, 90, 3);
+    tag::add(riser, "bez");
+    be riser { tp(@s, ~, ~5, ~); }
+    let up_at = riser.position();
     if up_at.is_ok() {
         let spot = up_at.unwrap();
         r_be_handle = spot.y;
@@ -1227,7 +1228,7 @@ fn entity_test() {
     let mut ran = 0;
     be @e[tag=bez] { ran += 1; }
     r_be_selector = ran;
-    kill(up);
+    kill(riser);
     kill(b);
     if !exists(b) { r_ent_after_kill = 1; }
     if !tp(b, 0, 70, 0) { r_ent_stale_tp = 1; }

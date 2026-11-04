@@ -34,6 +34,6 @@ pub macro reuse_inc(var) {
 
 // the `let` is inside the macro's own block: it does not leak into the caller
 pub macro reuse_scope() {
-    let mut n = 99;
-    n += 1;
+    let mut scoped = 99;
+    scoped += 1;
 }

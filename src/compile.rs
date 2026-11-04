@@ -455,17 +455,16 @@ mod tests {
         assert!(all.contains("kill @e[tag=guard]"), "{all}");
         assert!(all.contains("kill @e[tag=guard,distance=..$(h0)]"), "{all}");
         assert!(all.contains("execute as @e[tag=guard,distance=..5] run"), "{all}");
-        // a variable of that name is a variable, not the selector
-        let c = build_main("selector guards = @e[tag=guard]; #[load] fn boot() { let guards = 4; print(guards); }");
-        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
-        assert!(!all.contains("@e[tag=guard]"), "{all}");
+        // no two names alike: a variable cannot be named like a selector
+        let msg = build_err("selector guards = @e[tag=guard]; #[load] fn boot() { let guards = 4; print(guards); }");
+        assert!(msg.contains("`guards` is already the name of a selector"), "{msg}");
     }
 
     #[test]
     fn macros_are_pasted_in_with_their_arguments_in_a_block_of_their_own() {
-        let c = build_main("global n: int = 0; macro twice(var, by) { let step = by; var += step; var += step; } #[load] fn boot() { let step = 7; twice!(n, 3); n += step; }");
+        let c = build_main("global n: int = 0; macro twice(var, by) { let each = by; var += each; var += each; } #[load] fn boot() { let step = 7; twice!(n, 3); n += step; let each = 1; n += each; }");
         let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
-        // the macro's `step` is its own variable: the caller's `step` is untouched
+        // the macro's `each` is its own variable, gone after the call: the caller can use the name again
         assert!(all.contains("scoreboard players add #g.n t 3") || all.matches("#g.n").count() >= 3, "{all}");
         // across modules: names in a macro mean what they mean where it was written
         let c = build(&[
@@ -484,6 +483,11 @@ mod tests {
         assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near()); }").contains("selector `near` takes 1 argument, but 0 were given"));
         assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near); }").contains("selector `near` takes 1 argument"));
         assert!(build_err("macro m() { m!(); } #[load] fn boot() { m!(); }").contains("expanded too deeply"));
+        // no two names alike
+        assert!(build_err("macro m() { let x = 1; print(x); } #[load] fn boot() { let x = 2; m!(); print(x); }").contains("`x` is already declared in this function"));
+        assert!(build_err("macro m(f) { } fn f() { } #[load] fn boot() { }").contains("already the name of an item"));
+        assert!(build_err("selector s(a) = @e[tag=$a]; macro s2() { let s = 1; print(s); } #[load] fn boot() { }").contains("already the name of an item or a macro or selector"));
+        assert!(build_err("selector near = @e; macro near() { } #[load] fn boot() { }").contains("`near` is declared twice"));
         assert!(build_err("macro m(a, a) { } #[load] fn boot() { }").contains("declared twice"));
         assert!(build_err("macro f() { } fn f() { } #[load] fn boot() { }").contains("same name as another item"));
         assert!(build_err("selector s = @e; selector s = @a; #[load] fn boot() { }").contains("`s` is declared twice"));
