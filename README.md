@@ -5,7 +5,13 @@
 
 A small, statically typed language that compiles to a Minecraft Java **26.3** data pack. Write functions, structs, enums and loops; get a folder of `.mcfunction` files you drop into a world.
 
-> **Status:** early (0.1). The compiler is checked against a real 26.3 dedicated server, but the language can still change. Issues and ideas are welcome.
+**See what it can do:** [Lua inside Minecraft](https://github.com/HeavyLvy/slab-lua) is a Lua interpreter in a data pack, written in slab. You type Lua into a text box in the game and it runs, with no mods.
+
+[![Watch the demo: Lua running inside Minecraft](https://i.ytimg.com/vi/AfAEGDoBuHc/maxresdefault.jpg)](https://www.youtube.com/watch?v=AfAEGDoBuHc)
+
+*Click to watch the 45-second demo on YouTube.*
+
+> **Status:** early (0.2). The compiler is checked against a real 26.3 dedicated server, but the language can still change. Issues and ideas are welcome.
 >
 > slab is an unofficial tool. It is not made by, approved by or associated with Mojang or Microsoft. "Minecraft" is a trademark of Mojang Synergies AB; this repository contains no game files.
 
@@ -105,6 +111,12 @@ Copy the folder (or zip) into `<world>/datapacks/` and `/reload`. To remove ever
 * `slab fmt` formats code, and names that break the naming conventions are warned about (see `docs/reference/style.md`).
 
 Limits worth knowing: no general `float` type yet, and one function call chain may run at most 65,536 commands per tick (Minecraft's limit; the compiler warns, and `task fn` spreads the work over ticks).
+
+## Made with slab
+
+* [slab-lua](https://github.com/HeavyLvy/slab-lua): a Lua interpreter that runs in vanilla Minecraft, with a lexer, a compiler and a virtual machine.
+
+Made something? Show it in the [Discussions](https://github.com/HeavyLvy/slab/discussions), and it can be listed here.
 
 ## Learn more
 
