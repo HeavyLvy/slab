@@ -13,6 +13,7 @@ use crate::datapack::{ArgPart, DynKey, Hole, IdOrTag, ResourceLocation, Selector
 use crate::diag::{Diagnostic, Span};
 use crate::flow::{Assigned, Flow, Place};
 use crate::gamedata;
+use crate::mods::{self, Others};
 use crate::sema::hir::{CtxClause, Expr, ExprKind, Hir};
 
 /// What an id has to be.
@@ -49,10 +50,23 @@ impl Kind {
 /// A problem without its place.
 pub(crate) type Problem = (String, Option<String>);
 
-/// Checks one id. `uses` are the namespaces of mods and other packs, which slab knows nothing about.
-fn check_id(kind: Kind, text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
+/// In front of the message of a problem that may be none: it becomes a warning ([`diagnostic`]).
+pub(crate) const DOUBT: &str = "\0";
+
+/// The problem as an error, or as a warning when it is a [`DOUBT`].
+pub(crate) fn diagnostic(message: &str, hint: Option<String>, span: Span) -> Diagnostic {
+    let mut d = match message.strip_prefix(DOUBT) {
+        Some(m) => Diagnostic::warning(m, span),
+        None => Diagnostic::new(message, span),
+    };
+    d.hint = hint;
+    d
+}
+
+/// Checks one id. `others` is what the program uses besides Minecraft.
+fn check_id(kind: Kind, text: &str, target: Target, others: Others) -> Result<(), Problem> {
     let (registry, noun) = kind.names();
-    check_name(registry, noun, text, target, uses)?;
+    check_name(registry, noun, text, target, others)?;
     let id = ResourceLocation::parse(text).map_err(|e| (format!("invalid id: {}", e.message()), None))?;
     if id.namespace() == "minecraft" && kind == Kind::Summoned && gamedata::versions("not_summonable", id.path()).is_some_and(|v| v.has(target)) {
         return Err((format!("Minecraft cannot summon a `{id}`"), None));
@@ -61,15 +75,11 @@ fn check_id(kind: Kind, text: &str, target: Target, uses: &[String]) -> Result<(
 }
 
 /// Checks an id of any registry; `noun` is what to call it.
-pub(crate) fn check_name(registry: &str, noun: &str, text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
+pub(crate) fn check_name(registry: &str, noun: &str, text: &str, target: Target, others: Others) -> Result<(), Problem> {
     let id = ResourceLocation::parse(text).map_err(|e| (format!("invalid id: {}", e.message()), None))?;
     let mark = if registry.starts_with("tags/") { "#" } else { "" };
     if id.namespace() != "minecraft" {
-        if uses.iter().any(|u| u == id.namespace()) {
-            return Ok(());
-        }
-        let ns = id.namespace();
-        return Err((format!("`{mark}{id}` is not from Minecraft, so slab cannot check that it exists"), Some(format!("if it is from a mod or another data pack, say so in Slab.toml under `[project]`: `uses = [\"{ns}\"]`"))));
+        return check_other(registry, noun, &format!("{mark}{id}"), &id, target, others);
     }
     let Some(have) = gamedata::versions(registry, id.path()) else {
         let only_packs = matches!(registry, "item_modifier" | "predicate" | "slot_source");
@@ -87,6 +97,35 @@ pub(crate) fn check_name(registry: &str, noun: &str, text: &str, target: Target,
     Ok(())
 }
 
+/// An id of a mod or of another pack. `shown` is how to write it.
+fn check_other(registry: &str, noun: &str, shown: &str, id: &ResourceLocation, target: Target, others: Others) -> Result<(), Problem> {
+    let ns = id.namespace();
+    if others.uses.iter().any(|u| u == ns) {
+        return Ok(());
+    }
+    let Some(known) = others.mods_for(target).filter(|m| m.has_namespace(ns)) else {
+        let elsewhere: Vec<Target> = others.mods.iter().filter(|(_, m)| m.has_namespace(ns)).map(|(t, _)| *t).collect();
+        if let Some(first) = elsewhere.first() {
+            let hint = format!("put the use in a block for that version: `#[minecraft(\"{first}\")] {{ .. }}`, or run `slab mods` with the mods for {target}");
+            return Err((format!("`{shown}` is from a mod that is only known for Minecraft {first}"), Some(hint)));
+        }
+        return Err((format!("`{shown}` is not from Minecraft, so slab cannot check that it exists"), Some(format!("if it is from a mod, `slab mods FOLDER` reads the ids of your mods; or allow it unchecked in Slab.toml, under `[project]`: `uses = [\"{ns}\"]`"))));
+    };
+    let found = known.find(registry, ns, id.path());
+    if !matches!(found, mods::Found::No | mods::Found::Unlikely) {
+        return Ok(());
+    }
+    let near = gamedata::nearest_of(known.names(registry).filter(|(n, _)| *n == ns).map(|(_, name)| name), id.path());
+    let hint = match near {
+        Some(n) => format!("did you mean `{}{ns}:{n}`? If not, `uses = [\"{ns}\"]` in Slab.toml allows it", if shown.starts_with('#') { "#" } else { "" }),
+        None => format!("run `slab mods` again if the mods have changed; if it is there but slab does not find it, `uses = [\"{ns}\"]` in Slab.toml allows it"),
+    };
+    if found == mods::Found::Unlikely {
+        return Err((format!("{DOUBT}there is no {noun} `{shown}` in the files of your mods"), Some(hint)));
+    }
+    Err((format!("there is no {noun} `{shown}` in your mods"), Some(hint)))
+}
+
 /// `("since Minecraft 26.4", "\">=26.4\"")`: the versions in words, and as a requirement.
 pub(crate) fn when(list: &[Target]) -> (String, String) {
     let all = TARGETS;
@@ -102,7 +141,7 @@ pub(crate) fn when(list: &[Target]) -> (String, String) {
 }
 
 /// What a scoreboard objective counts: `deathCount`, `teamkill.red`, `minecraft.mined:minecraft.stone`.
-pub(crate) fn check_criteria(text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
+pub(crate) fn check_criteria(text: &str, target: Target, others: Others) -> Result<(), Problem> {
     const SIMPLE: [&str; 11] = ["dummy", "trigger", "deathCount", "playerKillCount", "totalKillCount", "health", "food", "air", "armor", "xp", "level"];
     const COLORS: [&str; 16] = ["black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"];
     let unknown = |hint: Option<&str>| Err((format!("there is nothing called `{text}` for an objective to count"), hint.map(|h| format!("did you mean `{h}`?"))));
@@ -123,11 +162,11 @@ pub(crate) fn check_criteria(text: &str, target: Target, uses: &[String]) -> Res
         "custom" => Kind::Statistic,
         _ => return unknown(None),
     };
-    check_id(kind, &value.replacen('.', ":", 1), target, uses)
+    check_id(kind, &value.replacen('.', ":", 1), target, others)
 }
 
-/// Every id in the program that is not there in `target`. `uses` is the list of `Slab.toml`.
-pub fn check(hir: &Hir, target: Target, uses: &[String]) -> Vec<Diagnostic> {
+/// Every id in the program that is not there in `target`. `others` is what the program uses besides it.
+pub fn check(hir: &Hir, target: Target, others: Others) -> Vec<Diagnostic> {
     let mut found = Found::default();
     let mut dimensions: Vec<(usize, Span, &str)> = Vec::new();
     let flow = Flow::read(hir, &mut |p| found.look(p), &mut |func, clause| {
@@ -138,26 +177,25 @@ pub fn check(hir: &Hir, target: Target, uses: &[String]) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut report = |module: usize, span: Span, result: Result<(), Problem>| {
         if let Err((message, hint)) = result {
-            let mut d = Diagnostic::new(message, span).in_file(hir.files.get(module).copied().unwrap_or(0));
-            d.hint = hint;
+            let d = diagnostic(&message, hint, span).in_file(hir.files.get(module).copied().unwrap_or(0));
             if !out.contains(&d) {
                 out.push(d);
             }
         }
     };
     for o in &hir.objectives {
-        report(o.module, o.span, check_criteria(&o.criteria, target, uses));
+        report(o.module, o.span, check_criteria(&o.criteria, target, others));
     }
     for (func, span, id) in dimensions {
-        report(hir.fns[func].module, span, check_id(Kind::Dimension, id, target, uses));
+        report(hir.fns[func].module, span, check_id(Kind::Dimension, id, target, others));
     }
     for (func, span, kind, id) in &found.fixed {
-        report(hir.fns[*func].module, *span, check_id(*kind, id, target, uses));
+        report(hir.fns[*func].module, *span, check_id(*kind, id, target, others));
     }
     for (place, kind) in &found.uses {
         for origin in flow.trace(hir, *place, Assigned::Stop) {
             if let ExprKind::Str(id) = &origin.expr.kind {
-                report(hir.fns[origin.func].module, origin.expr.span, check_id(*kind, id, target, uses));
+                report(hir.fns[origin.func].module, origin.expr.span, check_id(*kind, id, target, others));
             }
         }
     }
@@ -235,7 +273,7 @@ mod tests {
         let program = crate::syntax::parse(src).unwrap_or_else(|e| panic!("{}: {src}", e.message));
         let hir = crate::sema::check(&program).unwrap_or_else(|r| panic!("{:?}", r.errors)).hir;
         let uses: Vec<String> = uses.iter().map(|u| (*u).to_owned()).collect();
-        let mut found = check(&hir, Target::parse(version).unwrap(), &uses);
+        let mut found = check(&hir, Target::parse(version).unwrap(), Others { uses: &uses, mods: &[] });
         found.sort_by_key(|d| d.span.start);
         found.into_iter().map(|d| format!("{} @{}{}", d.message, &src[d.span.start as usize..d.span.end as usize], d.hint.map(|h| format!(" [{h}]")).unwrap_or_default())).collect()
     }
@@ -302,8 +340,23 @@ mod tests {
     #[test]
     fn other_packs_have_to_be_named() {
         let src = "import game::*;\nfn f() { setblock(0, 0, 0, \"create:cogwheel\"); }";
-        assert_eq!(problems("1.21.1", &[], src), ["`create:cogwheel` is not from Minecraft, so slab cannot check that it exists @\"create:cogwheel\" [if it is from a mod or another data pack, say so in Slab.toml under `[project]`: `uses = [\"create\"]`]"]);
+        assert_eq!(problems("1.21.1", &[], src), ["`create:cogwheel` is not from Minecraft, so slab cannot check that it exists @\"create:cogwheel\" [if it is from a mod, `slab mods FOLDER` reads the ids of your mods; or allow it unchecked in Slab.toml, under `[project]`: `uses = [\"create\"]`]"]);
         assert_eq!(problems("1.21.1", &["create"], src), [""; 0]);
+    }
+
+    #[test]
+    fn ids_of_mods() {
+        let mods = [(Target::parse("1.21.1").unwrap(), std::sync::Arc::new(crate::mods::Mods::parse("block create cogwheel shaft\nitem create wrench\n")))];
+        let found = |version: &str, id: &str| {
+            check_name("block", "block", id, Target::parse(version).unwrap(), Others { uses: &[], mods: &mods }).err().map(|(m, h)| format!("{m} [{}]", h.unwrap_or_default()))
+        };
+        assert_eq!(found("1.21.1", "create:cogwheel"), None);
+        assert_eq!(found("1.21.1", "create:cogwhel").unwrap(), "there is no block `create:cogwhel` in your mods [did you mean `create:cogwheel`? If not, `uses = [\"create\"]` in Slab.toml allows it]");
+        let doubt = check_name("entity_type", "entity type", "create:contraptoin", Target::parse("1.21.1").unwrap(), Others { uses: &[], mods: &mods }).unwrap_err();
+        assert_eq!(diagnostic(&doubt.0, doubt.1, Span::default()).severity, crate::diag::Severity::Warning);
+        assert!(found("1.21.1", "create:zzzzzzzzz").unwrap().contains("run `slab mods` again"));
+        assert!(found("1.21.1", "other:thing").unwrap().contains("is not from Minecraft"));
+        assert!(found("26.4", "create:cogwheel").unwrap().starts_with("`create:cogwheel` is from a mod that is only known for Minecraft 1.21.1 [put the use in a block for that version: `#[minecraft(\"1.21.1\")] { .. }`"));
     }
 
     #[test]

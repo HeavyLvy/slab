@@ -240,8 +240,11 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
                 let mut t = sema::check_modules_tolerant(&selected.inputs(&project.modules));
                 selected.explain(&mut t.errors);
                 t.errors.extend(selected.errors);
-                t.errors.extend(t.hir.iter().flat_map(|hir| slab::ids::check(hir, target, &outside.uses)));
-                t.errors.extend(t.hir.iter().flat_map(|hir| slab::commands::check(hir, target, &outside)));
+                let mut found: Vec<Diagnostic> = t.hir.iter().flat_map(|hir| slab::ids::check(hir, target, outside.others())).collect();
+                found.extend(t.hir.iter().flat_map(|hir| slab::commands::check(hir, target, &outside)));
+                let (doubts, wrong): (Vec<_>, Vec<_>) = found.into_iter().partition(|d| d.severity == slab::diag::Severity::Warning);
+                t.errors.extend(wrong);
+                t.warnings.extend(doubts);
                 hir = t.hir;
                 errors.push((target, t.errors));
                 warnings.push((target, t.warnings));

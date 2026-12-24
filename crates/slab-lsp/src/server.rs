@@ -245,7 +245,8 @@ fn completion_response(ws: &Workspace, params: &Value) -> Value {
             o
         })
         .collect();
-    json!({ "isIncomplete": false, "items": json_items })
+    // with mods there can be more than fit: ask again while typing
+    json!({ "isIncomplete": json_items.len() >= slab::command_text::complete::MOST, "items": json_items })
 }
 
 /// One edit that replaces the document with its `slab fmt` form (none when it is already

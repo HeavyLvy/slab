@@ -426,3 +426,32 @@ fn slab_test_checks_its_options() {
     assert!(bad(&["test", "--timeout", "0"]).contains("--timeout"));
     assert!(bad(&["test", "--bogus"]).contains("unknown option"));
 }
+
+#[test]
+fn slab_mods_reads_jars_and_the_checks_use_them() {
+    let dir = std::env::temp_dir().join(format!("slab-mods-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let run = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_slab")).args(args).current_dir(&dir).output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr))
+    };
+    fs::write(dir.join("Slab.toml"), "[project]\nname = \"t\"\nminecraft = [\"1.21.1\", \"26.4\"]\n").unwrap();
+    // a stored zip with two empty files, as a jar
+    fs::create_dir_all(dir.join("mods")).unwrap();
+    let mut pack = slab::datapack::DataPack::new("x");
+    let id = |s: &str| slab::datapack::ResourceLocation::parse(s).unwrap();
+    pack.add_resource("enchantment", id("create:capacity"), slab::datapack::Json::object::<String>([])).unwrap();
+    pack.add_resource("tags/item", id("create:gears"), slab::datapack::Json::object::<String>([])).unwrap();
+    pack.write_zip(&dir.join("mods/create.jar")).unwrap();
+    assert!(run(&["mods", "mods"]).1.contains("--minecraft 1.21.1"), "it has to be told the version");
+    assert!(run(&["mods", "nowhere", "--minecraft", "1.21.1"]).1.contains("there is no file or folder nowhere"));
+    let (ok, out) = run(&["mods", "mods", "--minecraft", "1.21.1"]);
+    assert!(ok && out.contains("2 ids from 1 jar, for Minecraft 1.21.1"), "{out}");
+    let main = |body: &str| fs::write(dir.join("src/main.slab"), format!("#[load]\nfn boot() {{ #[minecraft(\"1.21.1\")] {{ {body} }} }}\n")).unwrap();
+    main("/enchant @a create:capacity; /clear @a #create:gears;");
+    assert!(run(&["check"]).0, "{}", run(&["check"]).1);
+    main("/enchant @a create:capacty;");
+    assert!(run(&["check"]).1.contains("did you mean `create:capacity`?"), "{}", run(&["check"]).1);
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -5,12 +5,13 @@ use std::io::BufRead;
 
 use slab::command_text::{Around, Text, check};
 use slab::datapack::Target;
+use slab::mods::Others;
 
 fn main() {
     let target = std::env::args().nth(1).map_or(Target::LATEST, |v| Target::parse(&v).expect("a version slab builds for"));
     // ids of other packs are allowed here: the server accepts most of them
     let uses = ["a".to_owned()];
-    let around = Around { target, uses: &uses, commands: &[] };
+    let around = Around { target, others: Others { uses: &uses, mods: &[] }, commands: &[] };
     for line in std::io::stdin().lock().lines() {
         let mut text = Text::default();
         text.push(&line.expect("text"), 0);

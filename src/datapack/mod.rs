@@ -28,3 +28,5 @@ pub use nbt::{Compound, Nbt, NbtPath, PathNode};
 pub use target::{TARGETS, Target, Version, names as target_names};
 pub use pack::{BuildError, DataPack, Diagnostic, PACK_FORMAT, Tag, TagEntry};
 pub use text::{ClickEvent, Color, Content, HoverEvent, Style, Text};
+#[cfg(test)]
+pub(crate) use zip::write_zip as zip_bytes;
