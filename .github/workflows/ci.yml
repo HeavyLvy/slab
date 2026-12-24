@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - name: a new project builds
         shell: bash
         run: |
@@ -35,6 +35,12 @@ jobs:
           cd hello
           "$slab" build --zip
           test -s build/hello.zip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: slab test, on the newest Minecraft version
+        run: cargo run -q -- test examples/projects/tested --accept-eula
 
   rust:
     runs-on: ubuntu-latest

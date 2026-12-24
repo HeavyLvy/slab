@@ -638,7 +638,7 @@ fn init_project(dir: &Path) -> ExitCode {
         eprintln!("error: {} already has a {}", dir.display(), slab::manifest::FILE);
         return ExitCode::from(1);
     }
-    let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let canonical = slab::project::resolve(dir);
     let name = canonical.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "slab".to_owned());
     // an existing flat project: its .slab files and the folders of modules move into src/
     let src = dir.join(slab::manifest::SOURCE_DIR);
