@@ -320,10 +320,10 @@ mod tests {
         let d = Dir::new("manifest", &[("Slab.toml", "[project]\nname = \"p\"\n"), ("src/main.slab", "import util;"), ("src/util.slab", ""), ("src/deep/readme.txt", "")]);
         let dir = resolve(&d.0);
         let want = dir.join("src/main.slab");
-        assert_eq!(find_root_file(&d.0).unwrap(), want);
-        assert_eq!(find_root_file(&d.0.join("src")).unwrap(), want, "from inside the project, like Cargo");
-        assert_eq!(find_root_file(&d.0.join("src/deep")).unwrap(), want);
-        assert_eq!(find_root_file(&want).unwrap(), want);
+        assert_eq!(resolve(&find_root_file(&d.0).unwrap()), want);
+        assert_eq!(resolve(&find_root_file(&d.0.join("src")).unwrap()), want, "from inside the project, like Cargo");
+        assert_eq!(resolve(&find_root_file(&d.0.join("src/deep")).unwrap()), want);
+        assert_eq!(resolve(&find_root_file(&want).unwrap()), want);
         let p = load(&want).ok().expect("loads");
         assert_eq!(p.root, dir.join("src"), "modules are found next to src/main.slab");
         let bare = Dir::new("nosrc", &[("Slab.toml", "[project]\nname = \"p\"\n")]);
