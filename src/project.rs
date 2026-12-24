@@ -41,6 +41,26 @@ pub enum LoadError {
     Invalid { sources: SourceMap, diagnostics: Vec<Diagnostic> },
 }
 
+/// The absolute path, without links and `..`. `path` itself when it does not exist.
+///
+/// Windows gives such paths as `\\?\C:\pack`, which other programs (Java) and people do not expect.
+pub fn resolve(path: &Path) -> PathBuf {
+    let Ok(full) = path.canonicalize() else { return path.to_path_buf() };
+    match full.to_str().and_then(without_prefix) {
+        Some(plain) if cfg!(windows) => PathBuf::from(plain),
+        _ => full,
+    }
+}
+
+fn without_prefix(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{share}"));
+    }
+    let mut chars = rest.chars();
+    (chars.next()?.is_ascii_alphabetic() && chars.next() == Some(':')).then(|| rest.to_owned())
+}
+
 /// Resolves what the user passed to `slab build`: a project directory (the one with `Slab.toml`,
 /// or inside it, like Cargo; a bare directory with a `main.slab` also works), or the path of a
 /// `main.slab` itself.
@@ -287,15 +307,25 @@ mod tests {
     }
 
     #[test]
+    fn windows_paths_are_plain() {
+        assert_eq!(without_prefix(r"\\?\C:\Users\a\pack").as_deref(), Some(r"C:\Users\a\pack"));
+        assert_eq!(without_prefix(r"\\?\UNC\nas\share\pack").as_deref(), Some(r"\\nas\share\pack"));
+        // other prefixes have no plain form
+        assert_eq!(without_prefix(r"\\?\Volume{b75e2c83}\pack"), None);
+        assert_eq!(without_prefix("/home/a/pack"), None);
+    }
+
+    #[test]
     fn a_manifest_puts_the_root_module_in_src() {
         let d = Dir::new("manifest", &[("Slab.toml", "[project]\nname = \"p\"\n"), ("src/main.slab", "import util;"), ("src/util.slab", ""), ("src/deep/readme.txt", "")]);
-        let want = d.0.join("src/main.slab");
-        assert_eq!(find_root_file(&d.0).unwrap(), want);
-        assert_eq!(find_root_file(&d.0.join("src")).unwrap(), want, "from inside the project, like Cargo");
-        assert_eq!(find_root_file(&d.0.join("src/deep")).unwrap(), want);
-        assert_eq!(find_root_file(&want).unwrap(), want);
+        let dir = resolve(&d.0);
+        let want = dir.join("src/main.slab");
+        assert_eq!(resolve(&find_root_file(&d.0).unwrap()), want);
+        assert_eq!(resolve(&find_root_file(&d.0.join("src")).unwrap()), want, "from inside the project, like Cargo");
+        assert_eq!(resolve(&find_root_file(&d.0.join("src/deep")).unwrap()), want);
+        assert_eq!(resolve(&find_root_file(&want).unwrap()), want);
         let p = load(&want).ok().expect("loads");
-        assert_eq!(p.root, d.0.join("src"), "modules are found next to src/main.slab");
+        assert_eq!(p.root, dir.join("src"), "modules are found next to src/main.slab");
         let bare = Dir::new("nosrc", &[("Slab.toml", "[project]\nname = \"p\"\n")]);
         assert!(find_root_file(&bare.0).unwrap_err().contains("expects the root module at"));
     }

@@ -1,5 +1,2 @@
-* text=auto
-*.slab text eol=lf
-*.rs text eol=lf
-*.md text eol=lf
-*.sh text eol=lf
+# the same files on every system: some are built into the compiler
+* text=auto eol=lf

@@ -1,4 +1,4 @@
-# slab syntax (v0.2)
+# slab syntax (v0.3)
 
 Rust-like surface, files end in `.slab`. Decisions: Rust-like style; Minecraft access through **context blocks + builtin functions**; entry points are **attributes on functions**.
 

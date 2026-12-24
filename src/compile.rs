@@ -102,7 +102,7 @@ impl CompileError {
 
 /// `my-project` -> `my_project`: a valid namespace derived from the directory name.
 pub fn default_namespace(root: &Path) -> String {
-    let dir = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let dir = project::resolve(root);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let ns: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
     if ns.is_empty() { "slab".to_owned() } else { ns }
@@ -268,7 +268,7 @@ pub fn check(entry: &Path) -> Result<Checked, CompileError> {
 /// The `Slab.toml` of the project whose source root is `root` (`<project>/src`), and the project's
 /// directory. A project without one is the source root itself.
 fn project_manifest(root: &Path) -> Result<(std::path::PathBuf, Option<Manifest>), CompileError> {
-    let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = &project::resolve(root);
     if root.file_name().is_some_and(|n| n == manifest::SOURCE_DIR)
         && let Some(dir) = root.parent()
         && dir.join(manifest::FILE).is_file()

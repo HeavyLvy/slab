@@ -11,7 +11,7 @@ A small, statically typed language that compiles to a Minecraft Java data pack, 
 
 *Click to watch the 45-second demo on YouTube.*
 
-> **Status:** early (0.2). The compiler is checked against real dedicated servers of every version it supports, but the language can still change. Issues and ideas are welcome.
+> **Status:** early (0.3). The compiler is checked against real dedicated servers of every version it supports, but the language can still change. Issues and ideas are welcome.
 >
 > slab is an unofficial tool. It is not made by, approved by or associated with Mojang or Microsoft. "Minecraft" is a trademark of Mojang Synergies AB; this repository contains no game files.
 
@@ -103,6 +103,7 @@ Copy the folder (or zip) into `<world>/datapacks/` and `/reload`. To remove ever
 * Variables work inside commands (`tp(@s, x, y, z)`, `xs[i]`, `effect::give(@s, "speed", secs * 20)`) - the compiler uses Minecraft's macro functions for you - and in text: `print(f"{name} has {n} points")`.
 * `int`/`bool` are stored on the scoreboard, `str`, `list<T>` and structs in command storage. Recursion, `for`, `while`, `loop`, `break`, `continue` all work.
 * Variables can hold entities (`let boss: Entity = summon(..)`, `let me = @p`) and act on them (`tp(boss, ..)`, `as boss { }`, `points[boss] += 1`); commands that act on the world return whether they worked, so `if !tp(boss, 0, 70, 0) { .. }` catches a missing target.
+* Any Minecraft command works as it is, with values in it: `/give @a minecraft:diamond $(count);`. Commands, items, blocks and other ids are checked for every version you build for, [those of mods too](https://heavylvy.github.io/slab/lang/ids.html), so a typo is an error with a line number and not a function that silently fails to load.
 * `#[load]`, `#[tick]` and `#[every(N)]` register functions; `as`/`at`/`in`/`positioned`/... blocks map to `/execute`.
 * Errors point at the exact file and line; the compiler checks the whole program before writing anything.
 

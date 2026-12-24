@@ -172,7 +172,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         return Err(format!("running a Minecraft server means accepting the Minecraft EULA ({}): pass `--accept-eula` to agree", fetch::EULA_URL));
     }
     // the server runs in its own folder, so the jar's path must not depend on where we are
-    let jar = std::fs::canonicalize(&jar).unwrap_or(jar);
+    let jar = crate::project::resolve(&jar);
     let java = fetch::find_java(opts.java.as_deref(), compiled.target)?;
     // the console commands below are in the server's own dialect too
     let _dialect = write_for(compiled.target);

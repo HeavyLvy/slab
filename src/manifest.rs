@@ -322,7 +322,7 @@ fn parse_string(v: &str) -> Result<(String, &str), String> {
 
 /// The directory with a `Slab.toml`, searching `start` and then its parents (like Cargo).
 pub fn find_dir(start: &Path) -> Option<PathBuf> {
-    let start = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
+    let start = crate::project::resolve(start);
     let mut dir = if start.is_dir() { start } else { start.parent()?.to_path_buf() };
     loop {
         if dir.join(FILE).is_file() {
