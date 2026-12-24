@@ -20,7 +20,7 @@ Slots (all derived from function and variable names, which are `[a-z0-9_]+`):
 | global `g` | `#g.g` | `<ns>:globals` path `g` |
 | return value | `#ret` | `<ns>:ret` path `v` |
 | constant `n` (for `*`, `/`, `%`) | `#c_n` / `#c_m<n>` | |
-| recursion stack | | `<ns>:stack` lists `i` (ints) and `d` (data) |
+| recursion stack | | `<ns>:stack` lists `i` (ints) and `d` (data, each as `{v: value}`) |
 | macro arguments | | `<ns>:macro` keys `h0`, `h1`, ... (set right before a macro call, removed right after) |
 
 Everything is created by `<ns>:_init`, which is on `#minecraft:load`: the objective, the constants, each global (only if unset, so `/reload` keeps state), then the `Entry::Load` functions. `Entry::Tick` functions go straight into `#minecraft:tick`.

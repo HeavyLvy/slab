@@ -54,11 +54,22 @@ error: `chill` is not there in Minecraft 26.3: it is declared for `>=26.4`
 
 A problem that only some of the versions have names them: `.. (when building for Minecraft 26.3)`.
 
+## Minecraft 1.21.1
+
+The oldest version slab builds for. The language is the same there; slab writes the commands the way that version reads them. Two things it cannot do:
+
+* **Text with a line break** (`"a\nb"`) can only be printed directly: `print("a\nb")`. Storing it, comparing it or passing it on is an error, because a stored string has no way to write one. Use a block for the newer versions, or several `print`s.
+* **Text with `$(`** is an error in a command that is put together while the game runs, such as `f"$({price})"` in a variable, because the game would read it as a placeholder.
+
+`Entity::set_rotation` and `Entity::face` use `tp` there, as `/rotate` does not exist: a player who rides something may get off.
+
+What you write in `run_command` is not translated: 1.21.1 has other game rule names (`doDaylightCycle`), JSON text in `tellraw` and in NBT names (`CustomName`), and fewer commands and ids. The same goes for NBT you write yourself.
+
 **Not checked yet:** whether an id (`minecraft:freezing`) or a command in `run_command` exists in a version. The server refuses the function that has it, so `slab test --all` finds it when the text is fixed. Checking it in the compiler is step 3 of the [plan](plan-versions.md).
 
 ## How it works
 
-`src/versions.rs` takes the parsed modules and one version, and removes what is not for it. This happens before macros are expanded and anything is checked, so no other phase knows about versions. A module that only removed code imports is left out as well. What was removed is remembered, and a "not found" error about one of those names is rewritten to the message above.
+`src/versions.rs` takes the parsed modules and one version, and removes what is not for it. This happens before macros are expanded and anything is checked, so the checker and code generation do not know about versions. How the commands are written depends on the version only in `src/datapack/dialect.rs`. A module that only removed code imports is left out as well. What was removed is remembered, and a "not found" error about one of those names is rewritten to the message above.
 
 `slab check` and the language server do this once for each version and merge the results. Hover and completion in the editor use the newest version.
 

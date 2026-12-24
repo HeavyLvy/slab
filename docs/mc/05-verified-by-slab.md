@@ -140,7 +140,7 @@ Results read back with `scoreboard players get` / `data get` (`--checks`), all 2
 
 ## Other versions: 26.1, 26.2 and 26.4
 
-`tools/verify_all.sh` runs every pack on 26.1.2, 26.2, 26.3 and 26.4.1. Compiled slab code is the same for all four apart from `pack.mcmeta`.
+`tools/verify_all.sh` runs every pack on 1.21.1, 26.1.2, 26.2, 26.3 and 26.4.1. Compiled slab code is the same for the four 26.x versions apart from `pack.mcmeta`.
 
 * **Before 26.3**: no `compute` (nor `data modify .. compute`), and a predicate file has the key `condition` where 26.3 has `type`. Compiled code uses neither; `examples/zoo.rs` does.
 * **26.4** (data pack format 129.0): the command tree has the same commands and arguments as 26.3. `reports/commands.json` changed shape: an argument's data is under `argument`, and its parser is under `type` with new names (`minecraft:integer`, `minecraft:word`).
@@ -148,3 +148,16 @@ Results read back with `scoreboard players get` / `data get` (`--checks`), all 2
 * **A pack can declare a range**: `min_format` `[101, 1]` with `max_format` `129` loaded and ran on all four versions.
 * **An id the version does not have** (`effect give .. minecraft:freezing` on 26.3) stops the whole function from loading: `Can't find element 'minecraft:freezing' of type 'minecraft:mob_effect'`.
 * Picking one of N cases takes the same time on 26.4 as on 26.3.
+
+## Minecraft 1.21.1 (data pack format 48)
+
+* `pack.mcmeta` has `pack_format: 48`. The server runs on Java 21 and also on 27 (with warnings about `Unsafe` that do no harm).
+* **Text components are JSON**: `tellraw @a {text:"hi"}` is `Invalid chat component`. Events are `clickEvent` and `hoverEvent`. JSON escapes (`\n`, `\u0024`) work there, also in a macro line, where `\u0024(` is not a placeholder.
+* **SNBT strings only escape quotes and backslashes**: `"x\ny"`, `"x\ty"` and `"x\u0024y"` are `Invalid escape sequence`. A tab or another control character can stand in the string as it is. A line break cannot, as it ends the command.
+* **Names in NBT are JSON text in a string**: `chest{CustomName:'"Zoo Chest"'}`. With `CustomName:"Zoo Chest"` the log says `Failed to parse custom name from string 'Zoo Chest', discarding`.
+* **A loot table can hold any string**, as it is a JSON file: `set_components` with `minecraft:custom_data` `{"nl":"a\nb"}`, put in an `item_display` with `loot replace entity .. contents loot ..`, and read with `data modify .. set from entity .. item.components."minecraft:custom_data"`. The line break arrives as one character, and a macro can join it to other text.
+* `$` alone, and `$(..)` in a line that is not a macro, are plain text. In a macro line `$(..)` is always a placeholder.
+* **All entries of a list have one type**: `[1,"a"]` is `Can't insert TAG_String into list of TAG_Int`. `data modify .. l[-1] set value "str"` over a number answers `Nothing changed` and keeps the number. Compounds with different contents are one type.
+* **Not there**: `/rotate`, `setblock .. strict`, `compute`, `min_format`, game rules with ids (`gamerule minecraft:advance_time` does not load, `doDaylightCycle` does).
+* `tp @s ~ ~ ~ <yaw> <pitch>` and `tp @s ~ ~ ~ facing entity <e>` set the same rotation as `rotate`. A pig stays in its boat. For players the game is said to end riding (UNVERIFIED: the test server has no players).
+* Console: `Test passed, count: 3` (since 26.1 `Count: 3`), `The time is 6` (since 26.1 `The game time is 6`), and no `System chat:` in front of answers.

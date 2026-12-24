@@ -121,8 +121,10 @@ fn numbers() {
     assert_eq("42".parse_int().unwrap_or(-1), 42, "42");
     assert_eq("-7".parse_int().unwrap_or(-1), -7, "-7");
     assert_eq("0".parse_int().unwrap_or(-1), 0, "0");
-    let bad = ["", " 5", "5 ", "5.0", "x", "2147483648", "5 6", "+5", "\"", "\\", "1\n2", "@s", "$(h0)"];
+    let bad = ["", " 5", "5 ", "5.0", "x", "2147483648", "5 6", "+5", "\"", "\\", "@s", "$(h0)"];
     for b in bad { assert(b.parse_int().is_none(), f"should not be a number"); }
+    #[minecraft(">=26.1")]
+    assert("1\n2".parse_int().is_none(), "nor is one with a line break");
     let mut low = 99;
     let mut high = 0;
     for _i in 0..200 { let r = random(1..=6); if r < low { low = r; } if r > high { high = r; } }

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # version:server release, as in src/datapack/target.rs (a test compares them)
-versions="26.1:26.1.2 26.2:26.2 26.3:26.3 26.4:26.4.1"
+versions="1.21.1:1.21.1 26.1:26.1.2 26.2:26.2 26.3:26.3 26.4:26.4.1"
 args=()
 while [ $# -gt 0 ]; do
     if [ "$1" = "--minecraft" ]; then
@@ -47,7 +47,7 @@ serve() {
         done
         printf '!quit\n'
     } | "$slab" test examples/projects/tested --accept-eula --serve --port 25777 --minecraft "$@" 2>&1 | tee "$log"
-    grep -q "^  guards_are_summoned_and_tagged" "$log" && grep -q "end guards_are_summoned_and_tagged" "$log" && grep -q "The game time is" "$log"
+    grep -q "^  guards_are_summoned_and_tagged" "$log" && grep -q "end guards_are_summoned_and_tagged" "$log" && grep -Eq "The (game )?time is" "$log"
 }
 
 for entry in $versions; do

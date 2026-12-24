@@ -2,6 +2,7 @@
 
 use std::fmt::{self, Write};
 
+use super::dialect;
 use super::error::{Check, Result, bail};
 use super::names::Hole;
 
@@ -149,10 +150,13 @@ pub(crate) fn write_quoted(out: &mut impl Write, s: &str) -> fmt::Result {
 
 /// The escaped contents of a quoted SNBT string, without the quotes.
 pub(crate) fn write_quoted_body(out: &mut impl Write, s: &str) -> fmt::Result {
+    let escapes = dialect::current().has_snbt_text();
     for c in s.chars() {
         match c {
             '"' => out.write_str("\\\"")?,
             '\\' => out.write_str("\\\\")?,
+            // the rest cannot be escaped in old versions; `DataPack::validate` refuses what then breaks
+            c if !escapes => out.write_char(c)?,
             '\n' => out.write_str("\\n")?,
             '\r' => out.write_str("\\r")?,
             '\t' => out.write_str("\\t")?,

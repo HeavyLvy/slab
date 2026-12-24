@@ -1,4 +1,5 @@
 // Code for some Minecraft versions only. `slab test --all` runs these on every version.
+import std::print;
 import game::*;
 import testing::*;
 
@@ -12,6 +13,42 @@ const COLD: str = "minecraft:slowness";
 fn an_item_can_differ_between_versions() {
     let pig = summon("minecraft:pig", 0, -60, 0);
     assert(effect::give(pig, COLD, 10s, 0), "the pig got the effect");
+}
+
+// text is JSON in 1.21.1 and SNBT since; a function with text the game cannot read would not load
+#[test]
+fn any_text_can_be_printed() {
+    let name = "x";
+    print("two\nlines, a \"quote\", a \\ and $(this)");
+    print(f"two\nlines and {name}, $({name})");
+}
+
+#[test]
+fn entities_can_turn() {
+    let pig = summon("minecraft:pig", 0, -60, 0);
+    let east = summon("minecraft:marker", 5, -60, 0);
+    assert(pig.set_rotation(90, 20).is_ok(), "it turns");
+    let r = pig.rotation().unwrap();
+    assert_eq(r.yaw.whole * 1000 + r.pitch.whole, 90020, "yaw and pitch");
+    assert(pig.face(east).is_ok(), "it looks at the marker");
+    assert_eq(pig.rotation().unwrap().yaw.whole, -90, "east");
+    kill(pig);
+    assert(pig.set_rotation(0, 0).is_err(), "it is gone");
+}
+
+// what a function was doing survives when it calls itself: text, a list and a number
+fn spell(n: int, word: str, seen: list<int>) -> str {
+    if n == 0 { return word; }
+    let mut mine = seen;
+    mine.push(n);
+    let deeper = spell(n - 1, f"{word}{n}", mine);
+    assert_eq(mine.len() + n, 4, "its own list");
+    return f"{word}.{deeper}";
+}
+
+#[test]
+fn recursion_keeps_values_of_every_type() {
+    assert(spell(3, "a", []) == "a.a3.a32.a321", "each call has its own word");
 }
 
 #[test]

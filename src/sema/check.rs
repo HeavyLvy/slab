@@ -40,7 +40,7 @@ pub const STD_FILE_BASE: usize = 1_000_000;
 
 /// The embedded standard library as checker inputs, numbering the files from `first_file`.
 pub fn std_inputs(first_file: usize) -> Vec<ModuleInput<'static>> {
-    crate::stdlib::parsed().iter().enumerate().map(|(i, (m, program))| ModuleInput { name: m.name, file: first_file + i, program, std: true }).collect()
+    crate::stdlib::newest().iter().enumerate().map(|(i, (m, program))| ModuleInput { name: m.name, file: first_file + i, program, std: true }).collect()
 }
 
 /// Checks a single-file program (module `main`) together with the standard library.

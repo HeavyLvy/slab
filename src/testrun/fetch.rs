@@ -1,4 +1,4 @@
-//! What a server run needs from the machine: Java 25 or newer and the official server jar.
+//! What a server run needs from the machine: a Java that is new enough and the official server jar.
 //!
 //! The jar is downloaded from Mojang's own endpoints (with `curl`, which every supported system
 //! has) once, checked against the SHA-1 Mojang lists for it, and cached. Downloading it means
@@ -7,11 +7,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::datapack::Target;
+
 const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 pub const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
-/// The first Java of at least version 25 among: the given path, `$JAVA`, `$JAVA_HOME`, `java`.
-pub fn find_java(explicit: Option<&Path>) -> Result<PathBuf, String> {
+/// The first Java that runs the server of `target` among: the given path, `$JAVA`, `$JAVA_HOME`, `java`.
+pub fn find_java(explicit: Option<&Path>, target: Target) -> Result<PathBuf, String> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     candidates.extend(explicit.map(Path::to_path_buf));
     candidates.extend(std::env::var_os("JAVA").map(PathBuf::from));
@@ -22,13 +24,13 @@ pub fn find_java(explicit: Option<&Path>) -> Result<PathBuf, String> {
         let Ok(out) = Command::new(&c).arg("-version").output() else { continue };
         let text = String::from_utf8_lossy(&out.stderr).into_owned();
         match java_major(&text) {
-            Some(n) if n >= 25 => return Ok(c),
+            Some(n) if n >= target.java => return Ok(c),
             Some(n) => seen.push(format!("{} is Java {n}", c.display())),
             None => {}
         }
     }
     let found = if seen.is_empty() { "no Java was found".to_owned() } else { seen.join(", ") };
-    Err(format!("Minecraft 26.x needs Java 25 or newer, and {found}. Install one (https://adoptium.net) and put it on your PATH, or pass `--java PATH`."))
+    Err(format!("Minecraft {target} needs Java {} or newer, and {found}. Install one (https://adoptium.net) and put it on your PATH, or pass `--java PATH`.", target.java))
 }
 
 /// The major version in the text of `java -version`: `openjdk version "25.0.1" ...` is 25.

@@ -1402,9 +1402,11 @@ impl<'a> Lower<'a> {
                 Slot::Data(loc) => {
                     let list = self.stack_loc("d")?;
                     let last = DataLoc { storage: list.storage.clone(), path: list.path.clone().index(-1) };
-                    // placeholder first so the stack stays aligned if the slot is unset
-                    self.emit(Command::Data(Data::Modify { target: list.target(), path: list.path.clone(), op: ModifyOp::Append, source: ModifySource::Value(Nbt::Int(0)) }));
-                    self.assign_data(&last, &DataVal::Loc(loc.clone(), false));
+                    // an empty entry first so the stack stays aligned if the slot is unset; the value
+                    // goes inside it, because before 1.21.5 all entries of a list have one type
+                    self.emit(Command::Data(Data::Modify { target: list.target(), path: list.path.clone(), op: ModifyOp::Append, source: ModifySource::Value(Nbt::Compound(Compound::new())) }));
+                    let value = DataLoc { storage: last.storage, path: last.path.key("v") };
+                    self.assign_data(&value, &DataVal::Loc(loc.clone(), false));
                 }
             }
         }
@@ -1426,7 +1428,8 @@ impl<'a> Lower<'a> {
                 Slot::Data(loc) => {
                     let list = self.stack_loc("d")?;
                     let last = DataLoc { storage: list.storage.clone(), path: list.path.clone().index(-1) };
-                    self.assign_data(loc, &DataVal::Loc(last.clone(), false));
+                    let value = DataLoc { storage: last.storage.clone(), path: last.path.clone().key("v") };
+                    self.assign_data(loc, &DataVal::Loc(value, false));
                     self.emit(Command::Data(Data::Remove { target: last.target(), path: last.path }));
                 }
             }

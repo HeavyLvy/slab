@@ -2,7 +2,7 @@
 
 A statically typed programming language (written in Rust) that compiles a project of `.slab` files to a Minecraft Java Edition **data pack**. `slab build my_project` -> a pack folder (and optionally a zip).
 
-- **Target versions: Minecraft Java 26.1, 26.2, 26.3 and 26.4** (`src/datapack/target.rs`; formats 101.1, 107.1, 121.0, 129.0). The newest is the default. `docs/mc/` describes 26.3; what the others change is at the end of `docs/mc/05-verified-by-slab.md`.
+- **Target versions: Minecraft Java 1.21.1, 26.1, 26.2, 26.3 and 26.4** (`src/datapack/target.rs`; formats 48, 101.1, 107.1, 121.0, 129.0). 1.21.1 writes some things differently: `src/datapack/dialect.rs`. The newest is the default. `docs/mc/` describes 26.3; what the others change is at the end of `docs/mc/05-verified-by-slab.md`.
 - One project can be built for several versions, with `#[minecraft(">=26.4")]` on code for some of them: `src/versions.rs`, `docs/lang/versions.md`. What comes next is in `docs/lang/plan-versions.md`.
 - Minecraft now uses year-based versions (26.1 to 26.4). Training-data knowledge of commands and data pack JSON is **outdated** (it mostly stops around 1.21.x), so do not write commands or data pack JSON from memory.
 

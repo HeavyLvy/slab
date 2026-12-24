@@ -417,6 +417,20 @@ mod tests {
     }
 
     #[test]
+    fn text_with_a_line_break_is_flagged_for_1_21_1() {
+        let main = "import std::print; const SIGN: str = \"a\\nb\";\n#[load]\nfn boot() {\n    let n = 1;\n    print(\"a\\nb\");\n    print(f\"a\\n{n}\");\n    std::print(\"a\\nb\"); print(SIGN);\n    let s = f\"{n}\\n\";\n    match s { \"x\\ny\" => {} _ => {} }\n}\n";
+        let e = build_for("1.21.1", &[("main.slab", main)]).err().expect("not possible there");
+        assert_eq!(e.matches("text cannot have a line break in Minecraft 1.21.1").count(), 3, "{e}");
+        for at in ["main.slab:1:", "main.slab:8:", "main.slab:9:"] {
+            assert!(e.contains(at), "{at}: {e}");
+        }
+        assert!(e.contains("`#[minecraft(\">=26.1\")] { .. }`"), "{e}");
+        assert!(build_for("26.1", &[("main.slab", main)]).is_ok());
+        let guarded = "import std::print;\n#[load]\nfn boot() {\n    #[minecraft(\">=26.1\")] { let s = \"a\\nb\"; print(s); }\n    print(\"a\\nb\");\n}\n";
+        assert!(build_for("1.21.1", &[("main.slab", guarded)]).is_ok());
+    }
+
+    #[test]
     fn version_attributes_keep_the_code_of_one_version() {
         let files = [
             (

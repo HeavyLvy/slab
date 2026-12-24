@@ -8,7 +8,9 @@ use std::fmt::{self, Write};
 use super::args::*;
 use super::error::{Check, Result, bail};
 use super::names::{Hole, IdOrTag, Objective, ResourceLocation, Word};
+use super::dialect;
 use super::nbt::{Compound, NbtPath, write_quoted};
+use super::target::Target;
 use super::text::Text;
 
 // ---------------------------------------------------------------- shared bits
@@ -1265,7 +1267,37 @@ impl Command {
     /// (`$(name)`): a [`MacroCommand`] or a command with [`Hole`]s anywhere in it. String literals
     /// escape `$`, so a placeholder can only come from a hole or a macro variable.
     pub fn is_macro(&self) -> bool {
-        self.to_string().contains("$(")
+        self.with_escapes().contains("$(")
+    }
+
+    /// The text for the newest version, whatever is being written: there a literal `$(` is always
+    /// escaped, so every `$(` is a placeholder.
+    fn with_escapes(&self) -> String {
+        let _newest = dialect::write_for(Target::LATEST);
+        self.to_string()
+    }
+
+    /// What cannot be written in the version of the current [`write_for`](super::write_for),
+    /// because its strings have no escapes.
+    pub(super) fn check_dialect(&self) -> Result<()> {
+        let target = dialect::current();
+        if target.has_snbt_text() {
+            return Ok(());
+        }
+        if let Command::Gamerule { rule, .. } = self
+            && dialect::old_game_rule(rule).is_none()
+        {
+            bail!("the name of the game rule {rule} in Minecraft {target} is not in `dialect.rs`");
+        }
+        let text = self.to_string();
+        if text.contains(['\n', '\r']) {
+            bail!("Minecraft {target} cannot have a line break in a stored string");
+        }
+        let escaped = self.with_escapes();
+        if escaped.contains("$(") && text.matches("$(").count() != escaped.matches("$(").count() {
+            bail!("Minecraft {target} would read the `$(` of a string as a placeholder here: this command has values filled in while the game runs");
+        }
+        Ok(())
     }
 
     /// The `.mcfunction` line: the command, `$`-prefixed when it is a macro line.
@@ -1275,7 +1307,7 @@ impl Command {
 
     /// Macro variables this command needs from the caller's arguments.
     pub fn macro_vars(&self, out: &mut Vec<String>) {
-        let text = self.to_string();
+        let text = self.with_escapes();
         let mut rest = text.as_str();
         while let Some(i) = rest.find("$(") {
             rest = &rest[i + 2..];
@@ -1591,7 +1623,10 @@ impl fmt::Display for Command {
             Command::TimeSetMarker(m) => write!(f, "time set {m}"),
             Command::WeatherClear => f.write_str("weather clear"),
             Command::Gamerule { rule, value } => {
-                write!(f, "gamerule {rule}")?;
+                match dialect::old_game_rule(rule).filter(|_| !dialect::current().has_game_rule_ids()) {
+                    Some(old) => write!(f, "gamerule {old}")?,
+                    None => write!(f, "gamerule {rule}")?,
+                }
                 match value {
                     Some(GameRuleValue::Bool(b)) => write!(f, " {b}"),
                     Some(GameRuleValue::Int(i)) => write!(f, " {i}"),

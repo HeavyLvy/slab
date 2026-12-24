@@ -1,6 +1,6 @@
 # Plan: Minecraft versions, checked commands, faster branches
 
-Status: **step 1 is done.** The others are not started.
+Status: **steps 1 and 2 are done.** The others are not started.
 
 Each step is its own pull request, tested on a real server of every version.
 
@@ -8,16 +8,19 @@ Each step is its own pull request, tested on a real server of every version.
 
 [Several Minecraft versions from one project](versions.md). Measured first: slab's packs run unchanged on 26.1, 26.2, 26.3 and 26.4.
 
-## Step 2: Minecraft 1.21.1
+## Step 2: Minecraft 1.21.1 (done)
 
 The oldest version slab will support, because many modpacks use it. **Older ones are not planned**: 1.20.1 has no macros (they came in 1.20.2), and slab needs them for `list[i]` and f-strings.
 
-slab's packs were tried on a 1.21.1 server. After converting 48 lines by hand, 267 of 281 checks passed. What has to change:
+All of slab's packs now pass on a 1.21.1 server. [What is different there](versions.md#minecraft-1211). What had to change:
 
-* Text for `tellraw` as JSON instead of SNBT, and no `\uXXXX` in SNBT strings.
-* Lists with mixed types do not exist. The call stack for recursion mixes them: a string set over a number is lost without an error.
-* `/rotate` does not exist (`Entity::face` and `set_rotation` use it): another way, or `#[minecraft(..)]` on the methods.
-* `slab test` has to work there too, with Java 21.
+* Text for `tellraw` is JSON instead of SNBT, and SNBT strings have no escapes such as `\n` and `\u0024`.
+* Lists with mixed types do not exist. The call stack for recursion mixed them (a string set over a number is lost without an error), so each entry is now a compound.
+* `/rotate` does not exist (`Entity::face` and `set_rotation` use it): they use `tp` there.
+* Game rules have their old names, and `pack.mcmeta` has `pack_format`.
+* `slab test` works there too, with Java 21 or newer (tested with 27).
+
+Possible later: text with line breaks. The game can read it from a loot table, which is a JSON file (tried on a server), so slab could put such text there and copy it to storage when the pack loads.
 
 ## Step 3: commands that are checked
 

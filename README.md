@@ -3,7 +3,7 @@
 [![CI](https://github.com/HeavyLvy/slab/actions/workflows/ci.yml/badge.svg)](https://github.com/HeavyLvy/slab/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-A small, statically typed language that compiles to a Minecraft Java data pack, for **26.1 to 26.4**, or several of them from one project. Write functions, structs, enums and loops; get a folder of `.mcfunction` files you drop into a world.
+A small, statically typed language that compiles to a Minecraft Java data pack, for **1.21.1 and 26.1 to 26.4**, or several of them from one project. Write functions, structs, enums and loops; get a folder of `.mcfunction` files you drop into a world.
 
 **See what it can do:** [Lua inside Minecraft](https://github.com/HeavyLvy/slab-lua) is a Lua interpreter in a data pack, written in slab. You type Lua into a text box in the game and it runs, with no mods.
 
