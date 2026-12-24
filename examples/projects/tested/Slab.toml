@@ -1,7 +1,7 @@
 [project]
 name = "tested"
 description = "A small pack with tests, run by `slab test`"
-minecraft = ["26.1", "26.2", "26.3", "26.4"]
+minecraft = ["1.21.1", "26.1", "26.2", "26.3", "26.4"]
 
 [test]
 timeout = 30

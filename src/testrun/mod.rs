@@ -27,7 +27,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use crate::compile::{self, CompileError, Options as BuildOptions, TestCase};
-use crate::datapack::ResourceLocation;
+use crate::datapack::{ResourceLocation, write_for};
 use crate::manifest;
 use server::Server;
 
@@ -173,7 +173,9 @@ pub fn run(opts: &Options) -> Result<bool, String> {
     }
     // the server runs in its own folder, so the jar's path must not depend on where we are
     let jar = std::fs::canonicalize(&jar).unwrap_or(jar);
-    let java = fetch::find_java(opts.java.as_deref())?;
+    let java = fetch::find_java(opts.java.as_deref(), compiled.target)?;
+    // the console commands below are in the server's own dialect too
+    let _dialect = write_for(compiled.target);
 
     let port = pick_port(opts.port, holding)?;
     let dir = compiled.build_dir.join("test-server");

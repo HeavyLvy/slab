@@ -26,7 +26,7 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 | `-w`, `--watch` | keep running and build again whenever a source file is saved, added or removed. Errors are shown and watching goes on. Ctrl+C stops it. |
 | `--namespace NAME` | the data pack namespace (default: from `Slab.toml`, else the directory's name) |
 | `--description TEXT` | the description shown by `/datapack list` |
-| `--minecraft VERSION` | the game version to build for: `26.1`, `26.2`, `26.3` or `26.4` (default: the newest one `Slab.toml` lists, else the newest) |
+| `--minecraft VERSION` | the game version to build for: `1.21.1`, `26.1`, `26.2`, `26.3` or `26.4` (default: the newest one `Slab.toml` lists, else the newest) |
 | `--all` | build a pack for every version `Slab.toml` lists; see [Several Minecraft versions](../lang/versions.md) |
 | `--abort-on-unwrap` | a failed `unwrap()`/`expect()` also runs `datapack disable` for the pack |
 | `--pack-id ID` | the pack id for that (default: `file/<namespace>`) |

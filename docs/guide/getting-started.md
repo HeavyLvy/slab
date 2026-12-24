@@ -2,7 +2,7 @@
 
 ## What you need
 
-* **Minecraft: Java Edition 26.4** (slab can also target 26.1, 26.2 and 26.3, and [several at once](../lang/versions.md)). Bedrock Edition is not supported.
+* **Minecraft: Java Edition 26.4** (slab can also target 1.21.1, 26.1, 26.2 and 26.3, and [several at once](../lang/versions.md)). Bedrock Edition is not supported.
 * **The `slab` program**, one small download. You do **not** need to know Rust or install it, and there is nothing else to set up.
 * **A text editor.** Any will do; [Visual Studio Code](https://code.visualstudio.com/) with the slab extension is the best fit, because it shows errors as you type.
 

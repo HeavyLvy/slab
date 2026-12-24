@@ -15,8 +15,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::datapack::{TARGETS, Target, Version, target_names};
-use crate::diag::{Diagnostic, Severity};
-use crate::expand::{Visitor, walk_block};
+use crate::diag::{Diagnostic, Severity, Span};
+use crate::expand::{Visitor, walk_block, walk_expr};
 use crate::project::Module;
 use crate::sema::ModuleInput;
 use crate::syntax::ast::*;
@@ -80,6 +80,13 @@ pub struct Selected {
     pub errors: Vec<Diagnostic>,
 }
 
+/// One module of the standard library as the newest version has it.
+pub(crate) fn newest(program: &Program) -> Program {
+    let (mut program, mut removed, mut errors) = (program.clone(), Vec::new(), Vec::new());
+    Filter { target: Target::LATEST, file: 0, std: true, removed: &mut removed, errors: &mut errors }.program(&mut program);
+    program
+}
+
 /// Keeps the code of `modules` that is for `target`.
 pub fn select(modules: &[Module], target: Target) -> Selected {
     let mut out = Selected { programs: Vec::new(), removed: Vec::new(), target, errors: Vec::new() };
@@ -87,6 +94,9 @@ pub fn select(modules: &[Module], target: Target) -> Selected {
         let mut program = m.program.clone();
         let mut s = Filter { target, file: m.file, std: m.std, removed: &mut out.removed, errors: &mut out.errors };
         s.program(&mut program);
+        if !m.std && !target.has_snbt_text() {
+            LineBreaks { target, file: m.file, errors: &mut out.errors }.program(&mut program);
+        }
         out.programs.push(program);
     }
     // a module that only the removed code imports is not part of this version
@@ -250,6 +260,78 @@ impl Visitor for Filter<'_> {
     }
 }
 
+/// Finds text with a line break, for the versions that cannot store it: their SNBT has no `\n`, and
+/// a command is one line. Only `print` can have one, as its text is JSON there.
+struct LineBreaks<'a> {
+    target: Target,
+    file: usize,
+    errors: &'a mut Vec<Diagnostic>,
+}
+
+impl LineBreaks<'_> {
+    fn program(&mut self, p: &mut Program) {
+        for item in &mut p.items {
+            match &mut item.kind {
+                ItemKind::Fn(f) => self.block(&mut f.body),
+                ItemKind::Macro(m) => self.block(&mut m.body),
+                ItemKind::Impl(i) => i.methods.iter_mut().for_each(|m| self.block(&mut m.decl.body)),
+                ItemKind::Global(v) | ItemKind::Const(v) => self.expr(&mut v.init),
+                _ => {}
+            }
+        }
+    }
+
+    fn text(&mut self, s: &str, span: Span) {
+        if s.contains(['\n', '\r']) {
+            let hint = format!("only `print(\"..\")` can have one there; for other text, use it in a block for newer versions: `#[{ATTR}(\">=26.1\")] {{ .. }}`");
+            self.errors.push(Diagnostic::new(format!("text cannot have a line break in Minecraft {}", self.target), span).hint(hint).in_file(self.file));
+        }
+    }
+
+    fn pattern(&mut self, p: &Pattern) {
+        match &p.kind {
+            PatKind::Str(s) => self.text(s, p.span),
+            PatKind::Variant { fields, .. } | PatKind::Or(fields) => fields.iter().for_each(|f| self.pattern(f)),
+            _ => {}
+        }
+    }
+}
+
+/// `print`, or `std::print`.
+fn is_print(callee: &Expr) -> bool {
+    match &callee.kind {
+        ExprKind::Ident(name) => name == "print",
+        ExprKind::Path { module, name } => module.name == "std" && name.name == "print",
+        _ => false,
+    }
+}
+
+impl Visitor for LineBreaks<'_> {
+    fn expr(&mut self, e: &mut Expr) {
+        let span = e.span;
+        match &mut e.kind {
+            ExprKind::Call { callee, args } if is_print(callee) => {
+                for a in args {
+                    match &mut a.kind {
+                        ExprKind::Str(_) => {}
+                        ExprKind::Format(_) => walk_expr(self, a),
+                        _ => self.expr(a),
+                    }
+                }
+                return;
+            }
+            ExprKind::Str(s) => self.text(s, span),
+            ExprKind::Format(parts) => {
+                let all: String = parts.iter().filter_map(|p| if let FormatPart::Lit(s) = p { Some(s.as_str()) } else { None }).collect();
+                self.text(&all, span);
+            }
+            ExprKind::Match { arms, .. } => arms.iter().for_each(|a| self.pattern(&a.pat)),
+            _ => {}
+        }
+        walk_expr(self, e);
+    }
+}
+
 /// The findings of a check for each version, together: once when every version has it, and with
 /// the versions named when only some do.
 pub fn merge(per_version: Vec<(Target, Vec<Diagnostic>)>) -> Vec<Diagnostic> {
@@ -294,6 +376,19 @@ mod tests {
         assert!(Req::parse(">=26.4.1").unwrap_err().contains("write `>=26.4`"));
         for bad in ["", "26", ">=", "new", "~26.4", "26.x", "26.3..26.4"] {
             assert!(Req::parse(bad).unwrap_err().contains("not a version requirement"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_library_has_code_for_versions() {
+        // `Entity::face` has one way for 1.21.1 and one for the others: exactly one is left
+        let count = |p: &Program| format!("{p:?}").matches("facing entity ").count();
+        let game = &crate::stdlib::parsed().iter().find(|(m, _)| m.name == "game").unwrap().1;
+        assert_eq!((count(game), count(&newest(game))), (2, 1));
+        for &target in TARGETS {
+            let (mut p, mut removed, mut errors) = (game.clone(), Vec::new(), Vec::new());
+            Filter { target, file: 0, std: true, removed: &mut removed, errors: &mut errors }.program(&mut p);
+            assert!(errors.is_empty() && count(&p) == 1, "{target}: {errors:?}");
         }
     }
 

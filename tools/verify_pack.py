@@ -38,6 +38,10 @@ PARSE_ERRORS = re.compile(
 )
 
 
+# What 1.21.1 calls differently in the console, so that one checks.json serves every version.
+OLD_NAMES = {"max_command_sequence_length": "maxCommandChainLength", "\"Count: ": "\"count: "}
+
+
 def find_java(explicit):
     candidates = [explicit, os.environ.get("JAVA"), "/usr/lib/jvm/java-27-openjdk/bin/java",
                   "/usr/lib/jvm/java-25-openjdk/bin/java", shutil.which("java")]
@@ -200,7 +204,11 @@ def main():
         if args.checks:
             print("== checks ==")
             with open(args.checks) as cf:
-                for chk in json.load(cf):
+                text = cf.read()
+                if args.release.startswith("1."):
+                    for new, old in OLD_NAMES.items():
+                        text = text.replace(new, old)
+                for chk in json.loads(text):
                     if chk.get("wait"):
                         time.sleep(chk["wait"])  # let game ticks pass (for #[tick] / #[every])
                     out = " ".join(srv.command(chk["cmd"]))

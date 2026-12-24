@@ -125,8 +125,9 @@ fn execute() -> Function {
     f
 }
 
-/// `compute`: whether the version has it (26.3 and later).
-fn data(compute: bool) -> Function {
+/// `compute`: whether the version has it (26.3 and later). `new_snbt`: whether strings can have
+/// any character and lists several types (not in 1.21.1).
+fn data(compute: bool, new_snbt: bool) -> Function {
     let mut f = Function::new();
     f.comment("data: every variant");
     let t = || DataTarget::Storage(rl("zoo:vars"));
@@ -157,8 +158,14 @@ fn data(compute: bool) -> Function {
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("arr"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::IntArray(vec![1, 2, 3])) }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("bytes"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::ByteArray(vec![1, 2])) }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("longs"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::LongArray(vec![1, 2])) }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("tricky key.with\"stuff"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::str("quote \" and \\ and \n newline")) }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("nums"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::List(vec![Nbt::Byte(1), Nbt::Short(2), Nbt::Long(3), Nbt::Float(4.5), Nbt::Double(6.0)])) }));
+    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("tricky key.with\"stuff"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::str(if new_snbt { "quote \" and \\ and \n newline" } else { "quote \" and \\ and $(no hole)" })) }));
+    let nums = [Nbt::Byte(1), Nbt::Short(2), Nbt::Long(3), Nbt::Float(4.5), Nbt::Double(6.0)];
+    if new_snbt {
+        f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("nums"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::List(nums.to_vec())) }));
+    }
+    for n in nums {
+        f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("num"), op: ModifyOp::Set, source: ModifySource::Value(n) }));
+    }
     f.push(d(Data::Remove { target: t(), path: NbtPath::new().key("n") }));
     f.push(d(Data::Remove { target: t(), path: NbtPath::new().key("list").element_filter(Compound::new().with("x", 1)) }));
     f
@@ -204,7 +211,8 @@ fn mac() -> Function {
     f
 }
 
-fn misc() -> Function {
+/// `new_snbt`: not in 1.21.1, where a name is JSON text and `setblock` has no `strict`.
+fn misc(new_snbt: bool) -> Function {
     let mut f = Function::new();
     f.comment("tag, messages, world");
     let s = Selector::s;
@@ -216,9 +224,12 @@ fn misc() -> Function {
     f.push(Command::Summon { entity: rl("pig").into(), pos: Some(Pos::local(0.0, 0.0, 2.0)), nbt: Some(Compound::new().with("NoAI", true).with("Tags", vec![Nbt::str("zoo_dummy")])) });
     f.push(Command::Kill(Some(Selector::e().tag(word("zoo_dummy")).entity_type(rl("pig")))));
     for mode in [None, Some(SetblockMode::Destroy), Some(SetblockMode::Keep), Some(SetblockMode::Replace), Some(SetblockMode::Strict)] {
+        if mode == Some(SetblockMode::Strict) && !new_snbt {
+            continue;
+        }
         f.push(Command::Setblock { pos: Pos::block(0, -60, 0), block: BlockState::new(rl("oak_stairs")).prop(word("facing"), word("north")), mode });
     }
-    f.push(Command::Setblock { pos: Pos::rel(0.0, 1.0, 0.0), block: BlockState::new(rl("chest")).nbt(Compound::new().with("CustomName", "Zoo Chest")), mode: None });
+    f.push(Command::Setblock { pos: Pos::rel(0.0, 1.0, 0.0), block: BlockState::new(rl("chest")).nbt(Compound::new().with("CustomName", if new_snbt { "Zoo Chest" } else { "\"Zoo Chest\"" })), mode: None });
     for mode in [None, Some(FillMode::Destroy), Some(FillMode::Hollow), Some(FillMode::Keep), Some(FillMode::Outline), Some(FillMode::Replace)] {
         f.push(Command::Fill { from: Pos::block(0, -60, 0), to: Pos::block(2, -59, 2), block: BlockState::new(rl("stone")), mode });
     }
@@ -277,7 +288,7 @@ fn text() -> Function {
 }
 
 /// Commands with typed holes (`$(h0)`...): a macro function, only valid when called with arguments.
-fn holes() -> Function {
+fn holes(new_snbt: bool) -> Function {
     let mut f = Function::new();
     let h = |n: u16| Coord::Hole(Hole(n));
     f.comment("every kind of hole the command AST supports");
@@ -325,7 +336,7 @@ fn holes() -> Function {
         target: DataTarget::Storage(rl("zoo:vars")),
         path: NbtPath::new().key("joined"),
         op: ModifyOp::Set,
-        source: ModifySource::Template(vec![TemplatePart::Lit("a \"quoted\" $(not a hole) ".into()), TemplatePart::Hole(Hole(0)), TemplatePart::Lit("-".into()), TemplatePart::Hole(Hole(1))]),
+        source: ModifySource::Template(vec![TemplatePart::Lit(if new_snbt { "a \"quoted\" $(not a hole) " } else { "a \"quoted\" $5 " }.into()), TemplatePart::Hole(Hole(0)), TemplatePart::Lit("-".into()), TemplatePart::Hole(Hole(1))]),
     }));
     // selector options chosen at run time
     {
@@ -368,9 +379,9 @@ fn main() {
     for (name, f) in [
         ("scoreboard", scoreboard()),
         ("execute", execute()),
-        ("data", data(since_26_3)),
+        ("data", data(since_26_3, target.has_snbt_text())),
         ("flow", flow()),
-        ("misc", misc()),
+        ("misc", misc(target.has_snbt_text())),
         ("text", text()),
     ] {
         let id = ResourceLocation::new("zoo", name).unwrap();
@@ -378,7 +389,7 @@ fn main() {
         pack.add_function(id, f).unwrap();
     }
     all.push(Command::Function { function: FunctionRef::Id(rl("zoo:holes")), args: FnArgs::Inline(Compound::new().with("h0", 3).with("h1", 2).with("h2", 5).with("h3", "cow").with("h4", 1).with("h5", 0)) });
-    for (name, f) in [("returns", returns()), ("returns_all", returns_all()), ("mac", mac()), ("holes", holes()), ("never", never())] {
+    for (name, f) in [("returns", returns()), ("returns_all", returns_all()), ("mac", mac()), ("holes", holes(target.has_snbt_text())), ("never", never())] {
         pack.add_function(ResourceLocation::new("zoo", name).unwrap(), f).unwrap();
     }
     pack.add_function(rl("zoo:all"), all).unwrap();

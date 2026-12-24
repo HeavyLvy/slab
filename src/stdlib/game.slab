@@ -218,11 +218,18 @@ impl Entity {
         let mut turn = (yaw.whole * 10000 + yaw.frac) % 3600000;
         if turn >= 1800000 { turn = turn - 3600000; }
         let wrapped = NearDouble { whole: turn / 10000, frac: turn % 10000 };
+        // 1.21.1 has no `rotate`: a teleport to where it stands turns it too (and may take a player off what they ride)
+        #[minecraft("<26.1")]
+        return run_command(f"execute as {self.selector()} at @s run tp @s ~ ~ ~ {wrapped.text()} {pitch.text()}");
+        #[minecraft(">=26.1")]
         return run_command(f"rotate {self.selector()} {wrapped.text()} {pitch.text()}");
     }
 
     /// Turn the entity to look at another entity (its feet).
     pub fn face(self, other: Entity) -> Result<int, ()> {
+        #[minecraft("<26.1")]
+        return run_command(f"execute as {self.selector()} at @s run tp @s ~ ~ ~ facing entity {other.selector()}");
+        #[minecraft(">=26.1")]
         return run_command(f"rotate {self.selector()} facing entity {other.selector()}");
     }
 

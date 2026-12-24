@@ -110,8 +110,8 @@ There is one type, `Entity`, and every value of it has the same methods: a varia
 | `e.position_near()`, `e.position_far()` | the position with decimals (`docs/lang/doubles.md`) |
 | `e.teleport_near(p)`, `e.teleport_far(p)` | move it to a position with decimals |
 | `e.rotation() -> Result<Rotation, ()>` | where it looks: `yaw` (0 south, 90 west, -90 east, 180 north) and `pitch` (-90 up, 90 down), as `NearDouble`s (`Rotation[0]`, `[1]` read at scale 100000) |
-| `e.set_rotation(yaw, pitch)` | `rotate`. A yaw outside -180..180 is wrapped (the game would keep `540` as it is); the game clamps the pitch itself |
-| `e.face(other)` | turn towards another entity (`rotate .. facing entity ..`) |
+| `e.set_rotation(yaw, pitch)` | `rotate` (in 1.21.1 a `tp` on the spot, which may take a player off what they ride). A yaw outside -180..180 is wrapped (the game would keep `540` as it is); the game clamps the pitch itself |
+| `e.face(other)` | turn towards another entity (`rotate .. facing entity ..`, or `tp` in 1.21.1) |
 | `e.move_local(left, up, forward)` | move along its **own** axes like `^left ^up ^forward`: `forward` is the way it faces, and it keeps its rotation |
 | `e.move_by(dx, dy, dz)` | move by a distance on the world axes (`~dx ~dy ~dz`) |
 | `e.velocity() -> Result<NearVec3, ()>` | `Motion`, in blocks per tick |

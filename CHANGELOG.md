@@ -4,6 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **Minecraft 1.21.1**, the version many modpacks use: `minecraft = ["1.21.1", "26.4"]`. The same code builds for both. What 1.21.1 cannot do (text with a line break outside `print`) is an error with the line.
 - **Minecraft 26.4**, and it is now the version a project gets when `Slab.toml` names none. 26.1 and 26.2 are checked on real servers too, so building for them no longer warns.
 - **Several versions from one project**: `minecraft = ["26.3", "26.4"]` in `Slab.toml`. `slab build` and `slab test` use the newest, `--minecraft 26.3` picks one, `--all` does every one, and `slab check` and the editor always look at all of them.
 - **`#[minecraft(">=26.4")]`** keeps an item, a method or a statement only for those versions. Using something a version does not have is an error that says which versions have it.

@@ -227,7 +227,7 @@ said, and the world is there to open. It is replaced by the next run.
 
 ## How well it is tested
 
-`slab test` is new. It is checked against real Minecraft 26.1 to 26.4 servers on **Linux** (with Java 27, and CI uses
+`slab test` is new. It is checked against real Minecraft 1.21.1 and 26.1 to 26.4 servers on **Linux** (with Java 27, and CI uses
 Java 25), and not yet on macOS or Windows, where Java discovery, `curl`, or process handling could behave
 differently. The server's `--realtime` mode is much less exercised than the default stepped one. Please report
 problems, with the output of `slab test -v` and the server's `build/test-server/logs/latest.log`, at

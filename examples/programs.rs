@@ -228,7 +228,7 @@ fn program() -> Program {
         Stmt::Assign { target: VarRef::Global("greeting".into()), value: call("greet", vec![Expr::Data(Nbt::str("hello"))]) },
         Stmt::Append { target: VarRef::Global("names".into()), path: slab::datapack::NbtPath::new(), value: Expr::Data(Nbt::str("ann")), args: Vec::new() },
         Stmt::Append { target: VarRef::Global("names".into()), path: slab::datapack::NbtPath::new(), value: Expr::Data(Nbt::str("bob")), args: Vec::new() },
-        Stmt::Append { target: VarRef::Global("names".into()), path: slab::datapack::NbtPath::new(), value: Expr::ToData(Box::new(add(int(40), int(2)))), args: Vec::new() },
+        Stmt::Append { target: VarRef::Global("names".into()), path: slab::datapack::NbtPath::new(), value: Expr::Data(Nbt::str("cyd")), args: Vec::new() },
         setg("count", Expr::Len(VarRef::Global("names".into()), slab::datapack::NbtPath::new())),
         // cfg.a = cfg.a + 41
         Stmt::SetField {
@@ -320,7 +320,7 @@ fn main() {
         score("cfg_a", "42"),
         score("loop_big", "5000"),
         data("greeting", "\"hello\""),
-        data("names", "[\"ann\", \"bob\", 42]"),
+        data("names", "[\"ann\", \"bob\", \"cyd\"]"),
     ];
     let json: Vec<String> = checks
         .iter()

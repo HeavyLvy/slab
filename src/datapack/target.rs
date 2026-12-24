@@ -15,14 +15,17 @@ pub struct Target {
     pub format: (u32, u32),
     /// The release whose server `slab test` runs: the newest patch slab was checked on.
     pub server: &'static str,
+    /// The oldest Java that server runs on.
+    pub java: u32,
 }
 
 /// Oldest first.
 pub const TARGETS: &[Target] = &[
-    Target { name: "26.1", format: (101, 1), server: "26.1.2" },
-    Target { name: "26.2", format: (107, 1), server: "26.2" },
-    Target { name: "26.3", format: (121, 0), server: "26.3" },
-    Target { name: "26.4", format: (129, 0), server: "26.4.1" },
+    Target { name: "1.21.1", format: (48, 0), server: "1.21.1", java: 21 },
+    Target { name: "26.1", format: (101, 1), server: "26.1.2", java: 25 },
+    Target { name: "26.2", format: (107, 1), server: "26.2", java: 25 },
+    Target { name: "26.3", format: (121, 0), server: "26.3", java: 25 },
+    Target { name: "26.4", format: (129, 0), server: "26.4.1", java: 25 },
 ];
 
 impl Target {
@@ -31,13 +34,29 @@ impl Target {
 
     /// Reads `26.4` or a patch release such as `26.4.1`.
     pub fn parse(text: &str) -> Result<Target, String> {
-        let unsupported = || format!("unsupported Minecraft version `{text}`: slab builds packs for {} (older versions use a different pack.mcmeta and different commands)", names());
+        let unsupported = || format!("unsupported Minecraft version `{text}`: slab builds packs for {} (every version reads its own kind of pack)", names());
         let version = Version::parse(text.trim()).ok_or_else(unsupported)?;
         TARGETS.iter().find(|t| t.version().family() == version.family()).copied().ok_or_else(unsupported)
     }
 
     pub fn version(&self) -> Version {
         Version::parse(self.name).expect("the names in TARGETS are versions")
+    }
+
+    /// Text components are NBT, and strings in SNBT have escapes such as `\n` (1.21.5, format 71).
+    /// Before, text is JSON and a string can only escape quotes and backslashes.
+    pub fn has_snbt_text(&self) -> bool {
+        self.format.0 >= 71
+    }
+
+    /// `pack.mcmeta` says `min_format` and `max_format` (1.21.9, format 82 in its snapshots), not `pack_format`.
+    pub fn has_format_range(&self) -> bool {
+        self.format.0 >= 82
+    }
+
+    /// Game rules have ids (1.21.11, format 94): `minecraft:advance_time`, not `doDaylightCycle`.
+    pub fn has_game_rule_ids(&self) -> bool {
+        self.format.0 >= 94
     }
 }
 
@@ -114,11 +133,12 @@ mod tests {
         assert_eq!(Target::parse("26.4.1").unwrap().name, "26.4");
         assert_eq!(Target::parse("26.1.2").unwrap().name, "26.1");
         assert_eq!(Target::parse(" 26.2 ").unwrap().format, (107, 1));
-        for bad in ["1.21.4", "1.20.1", "26", "26.9", "27.1", "26.3.x", "26.3.1.1", "latest", ""] {
+        assert_eq!(Target::parse("1.21.1").unwrap().format, (48, 0));
+        for bad in ["1.21.4", "1.21", "1.20.1", "26", "26.9", "27.1", "26.3.x", "26.3.1.1", "latest", ""] {
             assert!(Target::parse(bad).unwrap_err().contains("unsupported Minecraft version"), "{bad}");
         }
         assert_eq!(Target::default(), Target::parse("26.4").unwrap());
-        assert_eq!(names(), "26.1, 26.2, 26.3 and 26.4");
+        assert_eq!(names(), "1.21.1, 26.1, 26.2, 26.3 and 26.4");
     }
 
     #[test]

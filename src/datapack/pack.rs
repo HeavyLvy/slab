@@ -8,6 +8,7 @@ use std::io;
 use std::path::Path;
 
 use super::command::{CallArgs, FunctionCall, FunctionRef};
+use super::dialect::write_for;
 use super::error::{Check, Error, Result, bail};
 use super::function::{Function, Line};
 use super::json::Json;
@@ -221,6 +222,7 @@ impl DataPack {
     /// Checks every command and the references between functions and tags.
     /// An empty result means the pack is valid.
     pub fn validate(&self) -> Vec<Diagnostic> {
+        let _dialect = write_for(self.target);
         let mut out = Vec::new();
         let mut err = |location: String, e: Error| out.push(Diagnostic { location, message: e.message().to_owned() });
 
@@ -244,7 +246,7 @@ impl DataPack {
                 let line_no = idx + 1;
                 let Line::Command(cmd) = line else { continue };
                 let at = || format!("function {id} line {line_no}");
-                if let Err(e) = cmd.check() {
+                if let Err(e) = cmd.check().and_then(|()| cmd.check_dialect()) {
                     err(at(), e);
                     continue;
                 }
@@ -315,15 +317,16 @@ impl DataPack {
         if !problems.is_empty() {
             return Err(BuildError::Invalid(problems));
         }
+        let _dialect = write_for(self.target);
         let mut files = BTreeMap::new();
-        let mcmeta = Json::object([(
-            "pack",
-            Json::object([
-                ("description", Json::str(self.description.clone())),
-                ("min_format", Json::Array(vec![Json::Int(self.target.format.0 as i64), Json::Int(self.target.format.1 as i64)])),
-                ("max_format", Json::Int(self.target.format.0 as i64)),
-            ]),
-        )]);
+        let (major, minor) = (Json::Int(self.target.format.0 as i64), Json::Int(self.target.format.1 as i64));
+        let mut about = vec![("description", Json::str(self.description.clone()))];
+        if self.target.has_format_range() {
+            about.extend([("min_format", Json::Array(vec![major.clone(), minor])), ("max_format", major)]);
+        } else {
+            about.push(("pack_format", major));
+        }
+        let mcmeta = Json::object([("pack", Json::object(about))]);
         files.insert("pack.mcmeta".to_owned(), mcmeta.pretty().into_bytes());
         for (id, f) in &self.functions {
             files.insert(format!("data/{}/function/{}.mcfunction", id.namespace(), id.path()), f.render().into_bytes());
@@ -480,6 +483,31 @@ mod tests {
         f.push(Command::Raw("/say bad".into()));
         p.add_function(rl("t:bad"), f).unwrap();
         assert!(matches!(p.files(), Err(BuildError::Invalid(_))));
+    }
+
+    #[test]
+    fn old_versions_have_their_own_dialect() {
+        use crate::datapack::{Data, DataTarget, GameRuleValue, Hole, ModifyOp, ModifySource, Nbt, NbtPath, Selector, TemplatePart};
+        let old = Target::parse("1.21.1").unwrap();
+        let build = |cmds: Vec<Command>| {
+            let mut p = DataPack::new("d");
+            p.set_target(old);
+            let mut f = Function::new();
+            f.extend(cmds);
+            p.add_function(rl("t:f"), f).unwrap();
+            p.files().map(|files| ["pack.mcmeta", "data/t/function/f.mcfunction"].map(|n| String::from_utf8_lossy(&files[n]).into_owned())).map_err(|e| e.to_string())
+        };
+        let set = |v: &str| Command::Data(Data::Modify { target: DataTarget::Storage(rl("t:s")), path: NbtPath::new().key("a"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::str(v)) });
+        let limit = |value| Command::Gamerule { rule: rl("max_command_sequence_length"), value };
+        let [meta, f] = build(vec![set("a $(b) \"c\"\t"), limit(Some(GameRuleValue::Hole(Hole(0)))), Command::tellraw(Selector::a(), "two\nlines")]).unwrap();
+        assert!(meta.contains("\"pack_format\": 48") && !meta.contains("min_format"), "{meta}");
+        assert_eq!(f, "data modify storage t:s a set value \"a $(b) \\\"c\\\"\t\"\n$gamerule maxCommandChainLength $(h0)\ntellraw @a \"two\\nlines\"\n");
+
+        let unknown = Command::Gamerule { rule: rl("keep_inventory"), value: None };
+        assert!(build(vec![unknown]).unwrap_err().contains("keep_inventory in Minecraft 1.21.1"));
+        assert!(build(vec![set("two\nlines")]).unwrap_err().contains("Minecraft 1.21.1 cannot have a line break"));
+        let joined = Command::Data(Data::Modify { target: DataTarget::Storage(rl("t:s")), path: NbtPath::new().key("a"), op: ModifyOp::Set, source: ModifySource::Template(vec![TemplatePart::Lit("$(b)".into()), TemplatePart::Hole(Hole(0))]) });
+        assert!(build(vec![joined]).unwrap_err().contains("would read the `$(` of a string as a placeholder"));
     }
 
     #[test]

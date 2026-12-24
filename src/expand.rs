@@ -554,7 +554,7 @@ fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, s: &mut Stmt) {
     }
 }
 
-fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &mut Expr) {
+pub(crate) fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &mut Expr) {
     match &mut e.kind {
         ExprKind::Format(parts) => {
             for p in parts {

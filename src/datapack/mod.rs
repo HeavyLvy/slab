@@ -6,6 +6,7 @@
 
 mod args;
 mod command;
+mod dialect;
 mod error;
 mod function;
 mod json;
@@ -18,6 +19,7 @@ mod zip;
 
 pub use args::*;
 pub use command::*;
+pub use dialect::{WriteFor, write_for};
 pub use error::{Check, Error, Result};
 pub use function::{Function, Line};
 pub use json::Json;

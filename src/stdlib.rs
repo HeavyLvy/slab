@@ -37,6 +37,12 @@ pub fn parsed() -> &'static [(&'static StdModule, ast::Program)] {
     })
 }
 
+/// [`parsed`] as the newest version has it, for checking code without a project.
+pub fn newest() -> &'static [(&'static StdModule, ast::Program)] {
+    static NEWEST: OnceLock<Vec<(&'static StdModule, ast::Program)>> = OnceLock::new();
+    NEWEST.get_or_init(|| parsed().iter().map(|(m, program)| (*m, crate::versions::newest(program))).collect())
+}
+
 /// Where the sources are written for editors to open (`write_cache`): a directory named after
 /// the compiler version and the contents, so a new compiler never shows an old file.
 pub fn cache_dir() -> PathBuf {

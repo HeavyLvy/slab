@@ -1,9 +1,11 @@
 //! Text components, rendered as SNBT (docs/mc/04-data-formats.md section 2).
-//! Since 1.21.5 these are NBT, not JSON strings.
+//! Since 1.21.5 these are NBT; for older versions they are written as JSON.
 
 use super::args::{DataTarget, NamedColor, ScoreHolder, Selector};
 use super::command::Command;
+use super::dialect;
 use super::error::{Check, Result, bail};
+use super::json::Json;
 use super::names::{Objective, ResourceLocation};
 use super::nbt::{Compound, Nbt, NbtPath};
 
@@ -26,7 +28,7 @@ pub enum Content {
 }
 
 /// Click actions. `RunCommand`/`SuggestCommand` take a typed [`Command`], rendered without
-/// a leading slash (26.3 does not need one).
+/// a leading slash (added for the versions before 1.21.5, which need one to run it).
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClickEvent {
     RunCommand(Box<Command>),
@@ -181,7 +183,18 @@ impl Text {
         if let Some(ins) = &s.insertion {
             c.insert("insertion", ins.as_str());
         }
-        if let Some(click) = &s.click {
+        let new_events = dialect::current().has_snbt_text();
+        if let Some(click) = &s.click
+            && !new_events
+        {
+            let (action, value) = match click {
+                ClickEvent::RunCommand(cmd) => ("run_command", format!("/{cmd}")),
+                ClickEvent::SuggestCommand(cmd) => ("suggest_command", cmd.to_string()),
+                ClickEvent::OpenUrl(u) => ("open_url", u.clone()),
+                ClickEvent::CopyToClipboard(v) => ("copy_to_clipboard", v.clone()),
+            };
+            c.insert("clickEvent", click_obj(action, "value", value));
+        } else if let Some(click) = &s.click {
             let e = match click {
                 ClickEvent::RunCommand(cmd) => click_obj("run_command", "command", cmd.to_string()),
                 ClickEvent::SuggestCommand(cmd) => click_obj("suggest_command", "command", cmd.to_string()),
@@ -191,7 +204,8 @@ impl Text {
             c.insert("click_event", e);
         }
         if let Some(HoverEvent::ShowText(t)) = &s.hover {
-            c.insert("hover_event", Compound::new().with("action", "show_text").with("value", t.to_nbt()));
+            let (event, field) = if new_events { ("hover_event", "value") } else { ("hoverEvent", "contents") };
+            c.insert(event, Compound::new().with("action", "show_text").with(field, t.to_nbt()));
         }
         if !self.extra.is_empty() {
             c.insert("extra", Nbt::List(self.extra.iter().map(Text::to_nbt).collect()));
@@ -204,6 +218,17 @@ fn click_obj(action: &str, field: &str, value: String) -> Compound {
     Compound::new().with("action", action).with(field, value)
 }
 
+/// A component's NBT as JSON. Components have no numbers: a byte is always a boolean.
+fn as_json(v: &Nbt) -> Json {
+    match v {
+        Nbt::String(s) => Json::str(s.clone()),
+        Nbt::List(items) => Json::Array(items.iter().map(as_json).collect()),
+        Nbt::Compound(c) => Json::object(c.iter().map(|(k, v)| (k, as_json(v)))),
+        Nbt::Byte(b) => Json::Bool(*b != 0),
+        other => unreachable!("a text component has no {other:?}"),
+    }
+}
+
 impl From<&str> for Text {
     fn from(s: &str) -> Text {
         Text::plain(s)
@@ -211,9 +236,10 @@ impl From<&str> for Text {
 }
 
 impl std::fmt::Display for Text {
-    /// The SNBT form, as written after `tellraw <targets>`.
+    /// As written after `tellraw <targets>`: SNBT, or JSON for the versions before 1.21.5.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.to_nbt())
+        let nbt = self.to_nbt();
+        if dialect::current().has_snbt_text() { write!(f, "{nbt}") } else { f.write_str(&as_json(&nbt).compact()) }
     }
 }
 
@@ -255,6 +281,20 @@ impl Check for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::datapack::{Target, write_for};
+
+    #[test]
+    fn old_versions_get_json() {
+        let t = Text::plain("cost $(5)\n").color(NamedColor::Red).bold(true).on_click(ClickEvent::RunCommand(Box::new(Command::say("hi")))).on_hover(HoverEvent::ShowText(Box::new(Text::plain("x")))).then("y".into());
+        let new = r#"{text:"cost \u0024(5)\n",color:"red",bold:1b,click_event:{action:"run_command",command:"say hi"},hover_event:{action:"show_text",value:"x"},extra:["y"]}"#;
+        assert_eq!(t.to_string(), new);
+        {
+            let _old = write_for(Target::parse("1.21.1").unwrap());
+            assert_eq!(t.to_string(), r#"{"text":"cost \u0024(5)\n","color":"red","bold":true,"clickEvent":{"action":"run_command","value":"/say hi"},"hoverEvent":{"action":"show_text","contents":"x"},"extra":["y"]}"#);
+            assert_eq!(Text::plain("a \"b\"").to_string(), r#""a \"b\"""#);
+        }
+        assert_eq!(t.to_string(), new, "the guard is gone");
+    }
     use crate::datapack::names::{rl, word};
 
     #[test]
