@@ -1139,3 +1139,21 @@ fn tasks_are_started_not_called() {
     one_error("task fn work() -> int { return 1; }", "returns nothing");
     one_error("#[load] task fn work() {}", "cannot be an entry point");
 }
+
+#[test]
+fn only_the_library_makes_a_command() {
+    let found = |body: &str| errors(&format!("import game::*;\nfn f(t: str, c: Command) {{ {body} }}"));
+    for (bad, why) in [
+        ("let x = Command { accepted: t };", "a `Command` cannot be made by hand"),
+        ("print(c.accepted);", "`Command` has no fields"),
+        ("let mut d = c; d.accepted = t;", "`Command` has no fields"),
+        ("run_command(5);", "expected `str`, found `int`"),
+        ("let x: str = c;", "expected `str`, found `Command`"),
+        ("run_command(command::parse(t));", "expected `str`, found `Result<Command, ()>`"),
+        ("command::valid(t);", "private"),
+    ] {
+        let e = found(bad);
+        assert!(e.iter().any(|m| m.contains(why)), "{bad}: {e:?}");
+    }
+    assert!(errors("import game::*;\nconst C: Command = Command { accepted: \"x\" };\nfn f() {}").iter().any(|m| m.contains("cannot be made by hand")));
+}

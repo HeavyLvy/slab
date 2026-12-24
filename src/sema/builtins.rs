@@ -17,6 +17,8 @@ pub enum BParam {
     ConstStr,
     /// Any string expression; a computed one is passed to the command at run time (a macro).
     Str,
+    /// A `Command`, or a string the compiler can follow back to one (`commands.rs`).
+    Command,
     /// An integer literal or constant, known at compile time.
     ConstInt,
     /// A number written out in the source, with or without a decimal point (`0.2`, `-1`).
@@ -70,6 +72,7 @@ pub const IDS: &[&str] = &[
     "setblock",
     "summon",
     "run_command",
+    "command.valid",
     "particle",
     "wait",
     "random",
@@ -132,6 +135,7 @@ impl BParam {
             BParam::Printable => "value",
             BParam::ConstStr => "const str",
             BParam::Str => "str",
+            BParam::Command => "Command",
             BParam::ConstInt => "const int",
             BParam::ConstNum => "number",
             BParam::Int => "int",
@@ -149,6 +153,7 @@ impl BParam {
             ("Coord", false) => BParam::Coord,
             ("any", false) => BParam::Printable,
             ("str", false) => BParam::Str,
+            ("Command", false) => BParam::Command,
             ("str", true) => BParam::ConstStr,
             ("int", false) => BParam::Int,
             ("int", true) => BParam::ConstInt,

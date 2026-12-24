@@ -134,7 +134,30 @@ fn anything_else() {
 }
 ```
 
-`run_command` is the escape hatch for anything slab has no function for yet. Its text may be computed (`run_command(f"say {name}")`).
+`run_command` is the escape hatch for anything slab has no function for yet. Its text may have values in it (`run_command(f"say {name}")`), and it can come from a variable, a parameter or a list. slab has to be able to see which command it is, though: the first word has to be written somewhere in your code.
+
+### Commands somebody typed
+
+Text that only exists while the game runs, such as something a player typed, has to be turned into a `Command` first. `command::parse` asks the game whether it is one. **It only checks: the command does not run.**
+
+```slab
+import game::*;
+
+global typed: str = "";
+
+fn run_typed() {
+    match command::parse(typed) {
+        Ok(cmd) => { run_command(cmd); }
+        Err(_) => { say("That is not a command."); }
+    }
+}
+```
+
+* A `/` in front is fine.
+* `Err` means that the text is not a command, or that it names something the game does not have (`give @a minecraft:dimond`). The game does not say which.
+* A `Command` can still fail when it runs, for example when nobody is there to give something to. `run_command` returns that as its own `Result`.
+* Commands of mods are accepted when the mod is installed, so a pack can use a mod without needing it.
+* You can keep a `Command` in a variable, a list or a struct and pass it on. `cmd.text()` is its text.
 
 ## Long jobs
 

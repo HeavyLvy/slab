@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **`command::parse(text)`** asks the game whether text is a command, without running it, and gives a `Command` for `run_command`. It works for text a player typed and for commands of mods.
+- **`run_command` has to know which command it runs.** The text can come from anywhere in the program, but text that is only known while the game runs has to go through `command::parse` first.
+- Fixed: `run_command` on an `execute` that ran for nobody, or on a function that returns nothing, could say `Ok`, with the result of an earlier command. It is `Err(())` now.
+- `import game::*;` brings in the module `command`, so a variable of that name in the same file has to be renamed.
 - **Ids are checked**: `summon("minecraft:cwo", ..)` is an error with "did you mean `minecraft:cow`?", and an effect that is new in 26.4 is an error when building for 26.3. It covers blocks, effects, entity types and their tags, particles, dimensions and what objectives count, also when the id comes through a parameter, a constant or a list. **Ids of mods and other packs now have to be allowed** in `Slab.toml`: `uses = ["create"]`.
 - **Minecraft 1.21.1**, the version many modpacks use: `minecraft = ["1.21.1", "26.4"]`. The same code builds for both. What 1.21.1 cannot do (text with a line break outside `print`) is an error with the line.
 - **Minecraft 26.4**, and it is now the version a project gets when `Slab.toml` names none. 26.1 and 26.2 are checked on real servers too, so building for them no longer warns.

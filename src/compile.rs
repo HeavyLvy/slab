@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::codegen;
+use crate::commands;
 use crate::ids;
 use crate::cost;
 use crate::datapack::{DataPack, ResourceLocation, TARGETS, Target, Word};
@@ -153,7 +154,8 @@ impl Loaded {
         let mut lints = lint_warnings(&self.project, &lint_rules(&self.project_dir, self.manifest.as_ref()));
         let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
             Ok(mut checked) => {
-                let missing = ids::check(&checked.hir, target, self.manifest.as_ref().map_or(&[], |m| &m.uses));
+                let mut missing = ids::check(&checked.hir, target, self.manifest.as_ref().map_or(&[], |m| &m.uses));
+                missing.extend(commands::check(&checked.hir));
                 if selected.errors.is_empty() && missing.is_empty() {
                     checked.warnings.append(&mut lints);
                     return Ok(checked);
@@ -423,6 +425,16 @@ mod tests {
     fn build_for(version: &str, files: &[(&str, &str)]) -> Result<Compiled, String> {
         let d = Dir::new("v", files);
         compile(&d.0, &Options { namespace: Some("t".into()), minecraft: Some(version.into()), ..Options::default() }).map_err(|e| e.render())
+    }
+
+    #[test]
+    fn parsing_a_command_only_reads_it() {
+        let c = build_main("global T: str = \"\";\nfn f() { match command::parse(T) { Ok(cmd) => { run_command(cmd); } Err(_) => {} } }");
+        let helpers: Vec<String> = c.pack.functions().filter(|(id, _)| id.path().contains("command__parse")).map(|(_, f)| f.render()).collect();
+        // the game reads both lines before it runs the first, which ends the function
+        assert!(helpers.iter().any(|h| h == "return 1\n$$(h0)\n"), "{helpers:?}");
+        let e = build_for("26.4", &[("main.slab", "import game::*;\nglobal T: str = \"\";\n#[load]\nfn boot() {\n    run_command(T);\n}\n")]).err().expect("the text is not known");
+        assert!(e.contains("slab cannot tell which command this is") && e.contains("main.slab:5:17") && e.contains("command::parse(text)"), "{e}");
     }
 
     #[test]

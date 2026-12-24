@@ -162,6 +162,14 @@ Results read back with `scoreboard players get` / `data get` (`--checks`), all 2
 * `tp @s ~ ~ ~ <yaw> <pitch>` and `tp @s ~ ~ ~ facing entity <e>` set the same rotation as `rotate`. A pig stays in its boat. For players the game is said to end riding (UNVERIFIED: the test server has no players).
 * Console: `Test passed, count: 3` (since 26.1 `Count: 3`), `The time is 6` (since 26.1 `The game time is 6`), and no `System chat:` in front of answers.
 
+## Reading a command without running it (1.21.1 and 26.4)
+
+A macro function with the lines `return 1` and `$$(c)`, called `with storage` that has `c`, tells whether the text is a command: `execute store success` gives 1 when it is, and 0 when the function cannot be made from it. The command does not run (no chicken after `summon minecraft:chicken`).
+
+* **Refused:** empty text, spaces only or in front, `/say hi`, `#comment`, an unknown command or id, an unfinished one (`execute as @a`), commands a function may not use (`stop`, `op`).
+* **Accepted:** a space at the end, quotes and backslashes, `say $(c)` (the text is filled in once), a function id that does not exist.
+* **No result at all:** `return run <command>` writes nothing to `execute store` when the command is a function that returns nothing or does not exist, or an `execute` that ran for nobody. The score keeps its old value, so clear it first.
+
 ## Ids a command refuses although they exist (all versions)
 
 Every id of these registries was tried in a function on each server: `summon`, `@e[type=..]`, `effect give`, `particle`, `setblock`, `execute in` and `scoreboard objectives add` with every statistic.

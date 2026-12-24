@@ -250,7 +250,7 @@ fn has_call(e: &Expr) -> bool {
     match e {
         Expr::Call(..) => true,
         Expr::CommandSuccess { args, .. } | Expr::NewEntity { args, .. } | Expr::PlayerScore { args, .. } | Expr::EntityOf { args, .. } => args.iter().any(|(_, e)| has_call(e)),
-        Expr::Unary(_, a) | Expr::ToInt(a) | Expr::ToData(a) => has_call(a),
+        Expr::Unary(_, a) | Expr::ToInt(a) | Expr::ToData(a) | Expr::IsCommand(a) => has_call(a),
         Expr::Binary(_, a, b) => has_call(a) || has_call(b),
         Expr::Concat(parts) => parts.iter().any(has_call),
         _ => false,
@@ -264,7 +264,7 @@ fn collect_calls_expr(e: &Expr, out: &mut Vec<String>) {
             out.push(n.clone());
             args.iter().for_each(|a| collect_calls_expr(a, out));
         }
-        Expr::Unary(_, a) | Expr::ToInt(a) | Expr::ToData(a) => collect_calls_expr(a, out),
+        Expr::Unary(_, a) | Expr::ToInt(a) | Expr::ToData(a) | Expr::IsCommand(a) => collect_calls_expr(a, out),
         Expr::Concat(parts) => parts.iter().for_each(|p| collect_calls_expr(p, out)),
         Expr::Binary(_, a, b) => {
             collect_calls_expr(a, out);
@@ -756,7 +756,7 @@ impl<'a> Lower<'a> {
             }
             Expr::Concat(_) => Kind::Data,
             Expr::PlayerScore { .. } | Expr::EntityOf { .. } | Expr::NewEntity { .. } => Kind::Int,
-            Expr::EntityExists(_) | Expr::CommandSuccess { .. } => Kind::Bool,
+            Expr::EntityExists(_) | Expr::CommandSuccess { .. } | Expr::IsCommand(_) => Kind::Bool,
         })
     }
 
@@ -869,6 +869,12 @@ impl<'a> Lower<'a> {
                 } else {
                     self.call_macro((**command).clone(), args, Some((&d, None)))?;
                 }
+                Ok(IntVal::Holder(d, true))
+            }
+            Expr::IsCommand(text) => {
+                let d = self.alloc_int()?;
+                let hole = Hole(0);
+                self.macro_helper(vec![Command::return_value(1), Command::Run(datapack::Arg::Hole(hole))], &[(hole, (**text).clone())], Some((&d, None)))?;
                 Ok(IntVal::Holder(d, true))
             }
             Expr::PlayerScore { objective, holder, args } => {
@@ -1635,6 +1641,13 @@ impl<'a> Lower<'a> {
     /// With `success`, the helper is `return run <cmd>` so that the command's own success flows out
     /// of the function call, and it is stored in that holder.
     fn call_macro(&mut self, cmd: Command, args: &[(Hole, Expr)], success: Option<(&HolderName, Option<&HolderName>)>) -> R<()> {
+        let body = if success.is_some() { Command::Return(datapack::Return::Run(Box::new(cmd))) } else { cmd };
+        self.macro_helper(vec![body], args, success)
+    }
+
+    /// Runs `body` as a function of its own that gets `args`. The game reads all lines of such a
+    /// function before it runs the first: when one is no command, none runs and the call fails.
+    fn macro_helper(&mut self, body: Vec<Command>, args: &[(Hole, Expr)], success: Option<(&HolderName, Option<&HolderName>)>) -> R<()> {
         enum Val {
             Int(IntVal),
             Data(DataVal),
@@ -1677,7 +1690,7 @@ impl<'a> Lower<'a> {
         self.f.next_macro += 1;
         let id = ResourceLocation::new(&self.ns, &format!("{}/m{n}", self.f.name))?;
         let mut helper = datapack::Function::new();
-        helper.push(if success.is_some() { Command::Return(datapack::Return::Run(Box::new(cmd))) } else { cmd });
+        helper.extend(body);
         self.pack.add_function(id.clone(), helper)?;
         let call = Command::Function { function: FunctionRef::Id(id), args: datapack::FnArgs::With(DataTarget::Storage(scratch.clone()), None) };
         match success {
