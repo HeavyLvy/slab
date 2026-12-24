@@ -317,6 +317,13 @@ impl Walker<'_> {
                 self.emit(module.span, &module.name, Role::ModuleName);
                 self.emit(name.span, &name.name, Role::PathItem);
             }
+            ExprKind::Command(parts) => {
+                for p in parts {
+                    if let ast::CommandPart::Value(e) = p {
+                        self.expr(e, Role::Plain);
+                    }
+                }
+            }
             ExprKind::Format(parts) => {
                 for p in parts {
                     if let ast::FormatPart::Expr(e) = p {
@@ -549,6 +556,13 @@ fn visit<'a>(e: &'a ast::Expr, f: &mut impl FnMut(&'a ast::Expr)) {
         ExprKind::Compound(entries) | ExprKind::StructLit { fields: entries, .. } => {
             for fi in entries {
                 visit(&fi.value, f);
+            }
+        }
+        ExprKind::Command(parts) => {
+            for p in parts {
+                if let ast::CommandPart::Value(e) = p {
+                    visit(e, f);
+                }
             }
         }
         ExprKind::Format(parts) => {

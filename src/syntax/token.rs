@@ -187,6 +187,15 @@ pub enum FPart {
     Expr { src: String, start: usize },
 }
 
+/// A piece of a command: `/give @a stone $(count)`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CPart {
+    /// Text as it is written, which starts at `start`; line breaks inside brackets are spaces.
+    Text { text: String, start: usize },
+    /// The expression inside `$( )`.
+    Value { src: String, start: usize },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Ident(String),
@@ -198,6 +207,8 @@ pub enum Tok {
     Str(String),
     /// `f"text {expr} text"`
     FStr(Vec<FPart>),
+    /// `/give @a stone $(count)`: a command, up to the `;` that ends it.
+    Command(Vec<CPart>),
     /// `@a`, `@e[...]`: the variable letter and the raw text between the brackets.
     Selector { var: char, args: Option<(String, Span)> },
     /// `~`, `~1`, `^-2.5`
@@ -257,6 +268,7 @@ impl Tok {
             Tok::Float(s) => format!("`{s}`"),
             Tok::Str(_) => "a string".to_owned(),
             Tok::FStr(_) => "an f-string".to_owned(),
+            Tok::Command(_) => "a command".to_owned(),
             Tok::Selector { var, .. } => format!("selector `@{var}`"),
             Tok::Rel { kind: RelKind::Tilde, .. } => "`~`".to_owned(),
             Tok::Rel { kind: RelKind::Caret, .. } => "`^`".to_owned(),

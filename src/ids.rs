@@ -47,13 +47,23 @@ impl Kind {
 }
 
 /// A problem without its place.
-type Problem = (String, Option<String>);
+pub(crate) type Problem = (String, Option<String>);
 
 /// Checks one id. `uses` are the namespaces of mods and other packs, which slab knows nothing about.
 fn check_id(kind: Kind, text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
     let (registry, noun) = kind.names();
+    check_name(registry, noun, text, target, uses)?;
     let id = ResourceLocation::parse(text).map_err(|e| (format!("invalid id: {}", e.message()), None))?;
-    let mark = if kind == Kind::EntityTag { "#" } else { "" };
+    if id.namespace() == "minecraft" && kind == Kind::Summoned && gamedata::versions("not_summonable", id.path()).is_some_and(|v| v.has(target)) {
+        return Err((format!("Minecraft cannot summon a `{id}`"), None));
+    }
+    Ok(())
+}
+
+/// Checks an id of any registry; `noun` is what to call it.
+pub(crate) fn check_name(registry: &str, noun: &str, text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
+    let id = ResourceLocation::parse(text).map_err(|e| (format!("invalid id: {}", e.message()), None))?;
+    let mark = if registry.starts_with("tags/") { "#" } else { "" };
     if id.namespace() != "minecraft" {
         if uses.iter().any(|u| u == id.namespace()) {
             return Ok(());
@@ -62,6 +72,11 @@ fn check_id(kind: Kind, text: &str, target: Target, uses: &[String]) -> Result<(
         return Err((format!("`{mark}{id}` is not from Minecraft, so slab cannot check that it exists"), Some(format!("if it is from a mod or another data pack, say so in Slab.toml under `[project]`: `uses = [\"{ns}\"]`"))));
     }
     let Some(have) = gamedata::versions(registry, id.path()) else {
+        let only_packs = matches!(registry, "item_modifier" | "predicate" | "slot_source");
+        if !gamedata::has_registry(registry, target) && mark.is_empty() && !only_packs {
+            // nothing is known about it: a kind of thing only packs and worlds have
+            return Ok(());
+        }
         let hint = gamedata::nearest(registry, id.path()).map(|n| format!("did you mean `{mark}minecraft:{n}`?"));
         return Err((format!("there is no {noun} `{mark}{id}` in Minecraft"), hint));
     };
@@ -69,14 +84,11 @@ fn check_id(kind: Kind, text: &str, target: Target, uses: &[String]) -> Result<(
         let (when, needs) = when(&have.list());
         return Err((format!("the {noun} `{mark}{id}` is only there {when}"), Some(format!("put the use in a block for the versions that have it: `#[minecraft({needs})] {{ .. }}`"))));
     }
-    if kind == Kind::Summoned && gamedata::versions("not_summonable", id.path()).is_some_and(|v| v.has(target)) {
-        return Err((format!("Minecraft cannot summon a `{id}`"), None));
-    }
     Ok(())
 }
 
 /// `("since Minecraft 26.4", "\">=26.4\"")`: the versions in words, and as a requirement.
-fn when(list: &[Target]) -> (String, String) {
+pub(crate) fn when(list: &[Target]) -> (String, String) {
     let all = TARGETS;
     let (first, last) = (list[0], list[list.len() - 1]);
     let unbroken = all.iter().filter(|t| t.version() >= first.version() && t.version() <= last.version()).count() == list.len();
@@ -90,7 +102,7 @@ fn when(list: &[Target]) -> (String, String) {
 }
 
 /// What a scoreboard objective counts: `deathCount`, `teamkill.red`, `minecraft.mined:minecraft.stone`.
-fn check_criteria(text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
+pub(crate) fn check_criteria(text: &str, target: Target, uses: &[String]) -> Result<(), Problem> {
     const SIMPLE: [&str; 11] = ["dummy", "trigger", "deathCount", "playerKillCount", "totalKillCount", "health", "food", "air", "armor", "xp", "level"];
     const COLORS: [&str; 16] = ["black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"];
     let unknown = |hint: Option<&str>| Err((format!("there is nothing called `{text}` for an objective to count"), hint.map(|h| format!("did you mean `{h}`?"))));

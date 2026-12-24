@@ -7,7 +7,7 @@
 //! Also a warning for a `run_command` that reaches into the storage where slab keeps the pack's
 //! variables (`[lint] own-storage = "off"` turns it off).
 
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, Span};
 use crate::syntax::ast::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -245,6 +245,14 @@ impl Lint {
     }
 
     /// Expressions hold statements only inside `match` arms.
+    fn own_storage_warning(&mut self, at: Span) {
+        self.out.push(
+            Diagnostic::warning("this command reaches into the storage where slab keeps your variables", at)
+                .hint("use the variable itself: slab cannot check this text, and renaming the variable breaks it (`[lint] own-storage = \"off\"` hides this)")
+                .in_file(self.file),
+        );
+    }
+
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Match { scrut, arms } => {
@@ -276,11 +284,7 @@ impl Lint {
                         _ => false,
                     };
                     if found {
-                        self.out.push(
-                            Diagnostic::warning("this command reaches into the storage where slab keeps your variables", arg.span)
-                                .hint("use the variable itself: slab cannot check this text, and renaming the variable breaks it (`[lint] own-storage = \"off\"` hides this)")
-                                .in_file(self.file),
-                        );
+                        self.own_storage_warning(arg.span);
                     }
                 }
                 self.expr(callee);
@@ -299,6 +303,15 @@ impl Lint {
             ExprKind::Range { start, end, .. } => start.iter().chain(end).for_each(|e| self.expr(e)),
             ExprKind::List(items) => items.iter().for_each(|i| self.expr(i)),
             ExprKind::Compound(fields) | ExprKind::StructLit { fields, .. } => fields.iter().for_each(|f| self.expr(&f.value)),
+            ExprKind::Command(parts) => {
+                for p in parts {
+                    match p {
+                        CommandPart::Text(text, at) if self.own_storage.as_ref().is_some_and(|ns| names_own_storage(text, ns)) => self.own_storage_warning(*at),
+                        CommandPart::Text(..) => {}
+                        CommandPart::Value(e) => self.expr(e),
+                    }
+                }
+            }
             ExprKind::Format(parts) => {
                 for p in parts {
                     if let FormatPart::Expr(e) = p {

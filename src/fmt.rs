@@ -12,7 +12,7 @@
 
 use crate::diag::{Diagnostic, Span};
 use crate::syntax::lexer::lex_tolerant;
-use crate::syntax::token::{FPart, Kw, Tok, Token};
+use crate::syntax::token::{CPart, FPart, Kw, Tok, Token};
 
 const INDENT: &str = "    ";
 
@@ -53,6 +53,15 @@ fn position_free(t: Tok) -> Tok {
             var,
             args: args.map(|(text, _)| (text, Span::new(0, 0))),
         },
+        Tok::Command(parts) => Tok::Command(
+            parts
+                .into_iter()
+                .map(|p| match p {
+                    CPart::Text { text, .. } => CPart::Text { text, start: 0 },
+                    CPart::Value { src, .. } => CPart::Value { src, start: 0 },
+                })
+                .collect(),
+        ),
         Tok::FStr(parts) => Tok::FStr(
             parts
                 .into_iter()

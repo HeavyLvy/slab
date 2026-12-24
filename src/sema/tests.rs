@@ -1157,3 +1157,13 @@ fn only_the_library_makes_a_command() {
     }
     assert!(errors("import game::*;\nconst C: Command = Command { accepted: \"x\" };\nfn f() {}").iter().any(|m| m.contains("cannot be made by hand")));
 }
+
+#[test]
+fn values_in_commands() {
+    let found = |body: &str| errors(&format!("import game::*;\nimport std::*;\nfn f(n: int, s: str, e: Entity, c: Command, b: bool, d: NearDouble) {{ {body} }}"));
+    assert_eq!(found("/say $(n) $(s) $(d.text()); /kill $(e); /execute as @a run $(c); let r: Result<int, ()> = /list; if r.is_ok() {}"), [""; 0]);
+    for (bad, why) in [("/say $(b);", "a `bool` cannot be put into a command"), ("/say $(d);", "a `NearDouble` cannot be put into a command"), ("/kill $(@a);", "cannot be put into a command"), ("/say $(nothing);", "cannot find"), ("let x: int = /list;", "expected `int`, found `Result<int, ()>`")] {
+        let e = found(bad);
+        assert!(e.iter().any(|m| m.contains(why)), "{bad}: {e:?}");
+    }
+}

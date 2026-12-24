@@ -155,7 +155,7 @@ impl Loaded {
         let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
             Ok(mut checked) => {
                 let mut missing = ids::check(&checked.hir, target, self.manifest.as_ref().map_or(&[], |m| &m.uses));
-                missing.extend(commands::check(&checked.hir));
+                missing.extend(commands::check(&checked.hir, target, &outside(&self.project_dir, self.manifest.as_ref())));
                 if selected.errors.is_empty() && missing.is_empty() {
                     checked.warnings.append(&mut lints);
                     return Ok(checked);
@@ -194,9 +194,20 @@ pub fn targets_for(root: &Path) -> Vec<Target> {
     project_manifest(root).ok().and_then(|(_, m)| listed(m.as_ref()).ok()).unwrap_or_else(|| vec![Target::LATEST])
 }
 
-/// `uses` in `Slab.toml`, for the language server: the packs whose ids are not checked.
-pub fn uses_for(root: &Path) -> Vec<String> {
-    project_manifest(root).ok().and_then(|(_, m)| m).map(|m| m.uses).unwrap_or_default()
+fn outside(project_dir: &Path, manifest: Option<&Manifest>) -> commands::Outside {
+    commands::Outside {
+        uses: manifest.map(|m| m.uses.clone()).unwrap_or_default(),
+        commands: manifest.map(|m| m.commands.clone()).unwrap_or_default(),
+        namespace: manifest.map_or_else(|| default_namespace(project_dir), Manifest::namespace),
+    }
+}
+
+/// What the project may use besides Minecraft itself, for the language server.
+pub fn outside_for(root: &Path) -> commands::Outside {
+    match project_manifest(root) {
+        Ok((dir, manifest)) => outside(&dir, manifest.as_ref()),
+        Err(_) => outside(root, None),
+    }
 }
 
 /// The style warnings of the project's own modules (not the library's).
@@ -425,6 +436,17 @@ mod tests {
     fn build_for(version: &str, files: &[(&str, &str)]) -> Result<Compiled, String> {
         let d = Dir::new("v", files);
         compile(&d.0, &Options { namespace: Some("t".into()), minecraft: Some(version.into()), ..Options::default() }).map_err(|e| e.render())
+    }
+
+    #[test]
+    fn a_command_is_one_line() {
+        let c = build_main("fn f(n: int, s: str) { /say hi  there; /give @a stone $(n); /tellraw @a {text:\"$(s)\",color:\"red\"}; }");
+        let f = fn_text(&c, "t:f");
+        assert!(f.contains("say hi  there\n"), "{f}");
+        let helpers: Vec<String> = c.pack.functions().filter(|(id, _)| id.path().starts_with("f/m")).map(|(_, f)| f.render()).collect();
+        assert_eq!(helpers, ["$give @a stone $(h0)\n", "$tellraw @a {text:\"$(h0)\",color:\"red\"}\n"]);
+        let e = build_for("26.3", &[("main.slab", "#[load]\nfn boot() {\n    /effect give @a minecraft:freezing 5;\n}\n")]).err().expect("not there yet");
+        assert!(e.contains("the effect `minecraft:freezing` is only there since Minecraft 26.4") && e.contains("main.slab:3:21"), "{e}");
     }
 
     #[test]
@@ -1206,7 +1228,7 @@ fn boot() {
         assert_eq!(fn_text(&c, "t:f/m1").trim_end(), "$return run $(h0)");
         assert!(fn_text(&c, "t:f").contains("execute store success score #f.v_ok t store result score #f.v_val t run function t:f/m1 with storage t:macro"));
         // a literal command is checked at compile time
-        assert!(build_err("fn f() { run_command(\"/say hi\"); }").contains("does not start with `/`"));
+        assert!(build_err("fn f() { run_command(\"/say hi\"); }").contains("a command has no `/` in front here"));
     }
 
     #[test]

@@ -42,7 +42,15 @@ fn indentation_is_found_again_from_the_code_alone() {
     // take the indentation off every line: the formatter must put it back where the authors had it
     for file in repo_files() {
         let text = fs::read_to_string(&file).unwrap();
-        let flat: String = text.lines().map(|l| format!("{}\n", l.trim_start())).collect();
+        // except inside a command, which stays as it is written
+        let commands: Vec<_> = slab::syntax::lexer::lex(&text).unwrap().into_iter().filter(|t| matches!(t.tok, slab::syntax::token::Tok::Command(_))).map(|t| t.span).collect();
+        let mut at = 0;
+        let mut flat = String::new();
+        for line in text.split_inclusive('\n') {
+            let inside = commands.iter().any(|c| (c.start as usize) < at && at < c.end as usize);
+            flat.push_str(if inside { line } else { line.trim_start_matches(' ') });
+            at += line.len();
+        }
         let formatted = slab::fmt::format(&flat).unwrap_or_else(|e| panic!("{}: {}", file.display(), e.message));
         if formatted != text {
             let line = formatted.lines().zip(text.lines()).position(|(a, b)| a != b).map_or(0, |n| n + 1);

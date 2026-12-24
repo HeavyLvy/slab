@@ -36,7 +36,9 @@ The id does not have to be written right there. slab follows it back through con
 
 * Ids put together while the game runs: `f"minecraft:{color}_wool"`.
 * A variable that is assigned again later, or that the code compares (`if kind == "" { return; }`), because it can hold something that is not an id.
-* The text of `run_command` and what is inside NBT and particle options. Commands are the next part of the [plan](plan-versions.md).
+* What is inside NBT and particle options.
+
+The ids in [commands](commands.md) are checked as well.
 
 `slab test` finds the rest, as long as a test runs the code.
 

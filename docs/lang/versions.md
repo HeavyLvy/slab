@@ -65,7 +65,7 @@ The oldest version slab builds for. The language is the same there; slab writes 
 
 What you write in `run_command` is not translated: 1.21.1 has other game rule names (`doDaylightCycle`), JSON text in `tellraw` and in NBT names (`CustomName`), and fewer commands and ids. The same goes for NBT you write yourself.
 
-**Ids** such as `minecraft:freezing` are [checked for each version](ids.md). **Commands in `run_command` are not checked yet**: the server refuses the function that has a wrong one, so `slab test --all` finds it when the text is fixed. Checking them in the compiler is the next part of the [plan](plan-versions.md).
+**Ids** such as `minecraft:freezing` and **[commands](commands.md)** are checked for each version. A command one version does not have is an error that says since when it exists.
 
 ## How it works
 

@@ -1,0 +1,2872 @@
+01234 advancement
+ 01234 grant
+  01234 <targets> entity players_only
+   01234 everything!
+   01234 from
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+   01234 only
+    4 <advancement>! resource registry=advancement
+     4 <criterion>! greedy_string
+    123 <advancement>! resource_key registry=advancement
+     123 <criterion>! greedy_string
+    0 <advancement>! resource_location
+     0 <criterion>! greedy_string
+   01234 through
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+   01234 until
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+ 01234 revoke
+  01234 <targets> entity players_only
+   01234 everything!
+   01234 from
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+   01234 only
+    4 <advancement>! resource registry=advancement
+     4 <criterion>! greedy_string
+    123 <advancement>! resource_key registry=advancement
+     123 <criterion>! greedy_string
+    0 <advancement>! resource_location
+     0 <criterion>! greedy_string
+   01234 through
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+   01234 until
+    4 <advancement>! resource registry=advancement
+    123 <advancement>! resource_key registry=advancement
+    0 <advancement>! resource_location
+01234 attribute
+ 01234 <target> entity single_result
+  01234 <attribute> resource registry=attribute
+   01234 base
+    01234 get!
+     01234 <scale>! double
+    1234 reset!
+    01234 set
+     01234 <value>! double
+   01234 get!
+    01234 <scale>! double
+   01234 modifier
+    01234 add
+     01234 <id> resource_location
+      01234 <value> double
+       01234 add_multiplied_base!
+       01234 add_multiplied_total!
+       01234 add_value!
+    01234 remove
+     01234 <id>! resource_location
+    01234 value
+     01234 get
+      01234 <id>! resource_location
+       01234 <scale>! double
+01234 bossbar
+ 01234 add
+  01234 <id> resource_location
+   01234 <name>! component
+ 01234 get
+  01234 <id> resource_location
+   01234 max!
+   01234 players!
+   01234 value!
+   01234 visible!
+ 01234 list!
+ 01234 remove
+  01234 <id>! resource_location
+ 01234 set
+  01234 <id> resource_location
+   01234 color
+    01234 blue!
+    01234 green!
+    01234 pink!
+    01234 purple!
+    01234 red!
+    01234 white!
+    01234 yellow!
+   01234 max
+    01234 <max>! integer min=1
+   01234 name
+    01234 <name>! component
+   01234 players!
+    01234 <targets>! entity players_only
+   01234 style
+    01234 notched_10!
+    01234 notched_12!
+    01234 notched_20!
+    01234 notched_6!
+    01234 progress!
+   01234 value
+    01234 <value>! integer min=0
+   01234 visible
+    01234 <visible>! bool
+01234 clear!
+ 01234 <targets>! entity players_only
+  01234 <item>! item_predicate
+   01234 <maxCount>! integer min=0
+01234 clone
+ 01234 from
+  01234 <sourceDimension> dimension
+   01234 <begin> block_pos
+    01234 <end> block_pos
+     01234 to
+      01234 <targetDimension> dimension
+       01234 <destination>! block_pos
+        01234 filtered
+         01234 <filter>! block_predicate
+          01234 force!
+          01234 move!
+          01234 normal!
+        01234 masked!
+         01234 force!
+         01234 move!
+         01234 normal!
+        01234 replace!
+         01234 force!
+         01234 move!
+         01234 normal!
+        1234 strict!
+         1234 filtered
+          1234 <filter>! block_predicate
+           1234 force!
+           1234 move!
+           1234 normal!
+         1234 masked!
+          1234 force!
+          1234 move!
+          1234 normal!
+         1234 replace!
+          1234 force!
+          1234 move!
+          1234 normal!
+     01234 <destination>! block_pos
+      01234 filtered
+       01234 <filter>! block_predicate
+        01234 force!
+        01234 move!
+        01234 normal!
+      01234 masked!
+       01234 force!
+       01234 move!
+       01234 normal!
+      01234 replace!
+       01234 force!
+       01234 move!
+       01234 normal!
+      1234 strict!
+       1234 filtered
+        1234 <filter>! block_predicate
+         1234 force!
+         1234 move!
+         1234 normal!
+       1234 masked!
+        1234 force!
+        1234 move!
+        1234 normal!
+       1234 replace!
+        1234 force!
+        1234 move!
+        1234 normal!
+ 01234 <begin> block_pos
+  01234 <end> block_pos
+   01234 to
+    01234 <targetDimension> dimension
+     01234 <destination>! block_pos
+      01234 filtered
+       01234 <filter>! block_predicate
+        01234 force!
+        01234 move!
+        01234 normal!
+      01234 masked!
+       01234 force!
+       01234 move!
+       01234 normal!
+      01234 replace!
+       01234 force!
+       01234 move!
+       01234 normal!
+      1234 strict!
+       1234 filtered
+        1234 <filter>! block_predicate
+         1234 force!
+         1234 move!
+         1234 normal!
+       1234 masked!
+        1234 force!
+        1234 move!
+        1234 normal!
+       1234 replace!
+        1234 force!
+        1234 move!
+        1234 normal!
+   01234 <destination>! block_pos
+    01234 filtered
+     01234 <filter>! block_predicate
+      01234 force!
+      01234 move!
+      01234 normal!
+    01234 masked!
+     01234 force!
+     01234 move!
+     01234 normal!
+    01234 replace!
+     01234 force!
+     01234 move!
+     01234 normal!
+    1234 strict!
+     1234 filtered
+      1234 <filter>! block_predicate
+       1234 force!
+       1234 move!
+       1234 normal!
+     1234 masked!
+      1234 force!
+      1234 move!
+      1234 normal!
+     1234 replace!
+      1234 force!
+      1234 move!
+      1234 normal!
+34 compute
+ 34 block
+  34 <computePos> block_pos
+   34 float
+    34 <provider>! context_float_provider
+     34 <scale>! float
+   34 integer
+    34 <provider>! context_int_provider
+ 34 default
+  34 float
+   34 <provider>! context_float_provider
+    34 <scale>! float
+  34 integer
+   34 <provider>! context_int_provider
+ 34 entity
+  34 <computeTarget> entity single_result
+   34 float
+    34 <provider>! context_float_provider
+     34 <scale>! float
+   34 integer
+    34 <provider>! context_int_provider
+01234 damage
+ 01234 <target> entity single_result
+  01234 <amount>! float min=0
+   01234 <damageType>! resource registry=damage_type
+    01234 at
+     01234 <location>! vec3
+    01234 by
+     01234 <entity>! entity single_result
+      01234 from
+       01234 <cause>! entity single_result
+01234 data
+ 01234 get
+  01234 block
+   34 <target>! block_pos
+    34 <path>! nbt_path
+     34 <scale>! double
+   012 <targetPos>! block_pos
+    012 <path>! nbt_path
+     012 <scale>! double
+  01234 entity
+   01234 <target>! entity single_result
+    01234 <path>! nbt_path
+     01234 <scale>! double
+  01234 storage
+   01234 <target>! resource_location
+    01234 <path>! nbt_path
+     01234 <scale>! double
+ 01234 merge
+  01234 block
+   34 <target> block_pos
+    34 <nbt>! nbt_compound_tag
+   012 <targetPos> block_pos
+    012 <nbt>! nbt_compound_tag
+  01234 entity
+   01234 <target> entity single_result
+    01234 <nbt>! nbt_compound_tag
+  01234 storage
+   01234 <target> resource_location
+    01234 <nbt>! nbt_compound_tag
+ 01234 modify
+  01234 block
+   34 <target> block_pos
+    34 <targetPath> nbt_path
+     34 append
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      34 from
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+      34 string
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+      34 value
+       34 <value>! nbt_tag
+     34 insert
+      34 <index> integer
+       34 compute
+        34 block
+         34 <computePos> block_pos
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+        34 default
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+        34 entity
+         34 <computeTarget> entity single_result
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+       34 from
+        34 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+        34 entity
+         34 <source>! entity single_result
+          34 <sourcePath>! nbt_path
+        34 storage
+         34 <source>! resource_location
+          34 <sourcePath>! nbt_path
+       34 string
+        34 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+           34 <start>! integer
+            34 <end>! integer
+        34 entity
+         34 <source>! entity single_result
+          34 <sourcePath>! nbt_path
+           34 <start>! integer
+            34 <end>! integer
+        34 storage
+         34 <source>! resource_location
+          34 <sourcePath>! nbt_path
+           34 <start>! integer
+            34 <end>! integer
+       34 value
+        34 <value>! nbt_tag
+     34 merge
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      34 from
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+      34 string
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+      34 value
+       34 <value>! nbt_tag
+     34 prepend
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      34 from
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+      34 string
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+      34 value
+       34 <value>! nbt_tag
+     34 set
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      34 from
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+      34 string
+       34 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 entity
+        34 <source>! entity single_result
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+       34 storage
+        34 <source>! resource_location
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+      34 value
+       34 <value>! nbt_tag
+   012 <targetPos> block_pos
+    012 <targetPath> nbt_path
+     012 append
+      012 from
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+      012 string
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+      012 value
+       012 <value>! nbt_tag
+     012 insert
+      012 <index> integer
+       012 from
+        012 block
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+        012 entity
+         012 <source>! entity single_result
+          012 <sourcePath>! nbt_path
+        012 storage
+         012 <source>! resource_location
+          012 <sourcePath>! nbt_path
+       012 string
+        012 block
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+           012 <start>! integer
+            012 <end>! integer
+        012 entity
+         012 <source>! entity single_result
+          012 <sourcePath>! nbt_path
+           012 <start>! integer
+            012 <end>! integer
+        012 storage
+         012 <source>! resource_location
+          012 <sourcePath>! nbt_path
+           012 <start>! integer
+            012 <end>! integer
+       012 value
+        012 <value>! nbt_tag
+     012 merge
+      012 from
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+      012 string
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+      012 value
+       012 <value>! nbt_tag
+     012 prepend
+      012 from
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+      012 string
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+      012 value
+       012 <value>! nbt_tag
+     012 set
+      012 from
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+      012 string
+       012 block
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 entity
+        012 <source>! entity single_result
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       012 storage
+        012 <source>! resource_location
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+      012 value
+       012 <value>! nbt_tag
+  01234 entity
+   01234 <target> entity single_result
+    01234 <targetPath> nbt_path
+     01234 append
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 insert
+      01234 <index> integer
+       34 compute
+        34 block
+         34 <computePos> block_pos
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+        34 default
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+        34 entity
+         34 <computeTarget> entity single_result
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+       01234 from
+        01234 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+        01234 entity
+         01234 <source>! entity single_result
+          01234 <sourcePath>! nbt_path
+        01234 storage
+         01234 <source>! resource_location
+          01234 <sourcePath>! nbt_path
+       01234 string
+        01234 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+           34 <start>! integer
+            34 <end>! integer
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+           012 <start>! integer
+            012 <end>! integer
+        01234 entity
+         01234 <source>! entity single_result
+          01234 <sourcePath>! nbt_path
+           01234 <start>! integer
+            01234 <end>! integer
+        01234 storage
+         01234 <source>! resource_location
+          01234 <sourcePath>! nbt_path
+           01234 <start>! integer
+            01234 <end>! integer
+       01234 value
+        01234 <value>! nbt_tag
+     01234 merge
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 prepend
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 set
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+  01234 storage
+   01234 <target> resource_location
+    01234 <targetPath> nbt_path
+     01234 append
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 insert
+      01234 <index> integer
+       34 compute
+        34 block
+         34 <computePos> block_pos
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+        34 default
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+        34 entity
+         34 <computeTarget> entity single_result
+          34 float
+           34 <provider>! context_float_provider
+          34 integer
+           34 <provider>! context_int_provider
+       01234 from
+        01234 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+        01234 entity
+         01234 <source>! entity single_result
+          01234 <sourcePath>! nbt_path
+        01234 storage
+         01234 <source>! resource_location
+          01234 <sourcePath>! nbt_path
+       01234 string
+        01234 block
+         34 <source>! block_pos
+          34 <sourcePath>! nbt_path
+           34 <start>! integer
+            34 <end>! integer
+         012 <sourcePos>! block_pos
+          012 <sourcePath>! nbt_path
+           012 <start>! integer
+            012 <end>! integer
+        01234 entity
+         01234 <source>! entity single_result
+          01234 <sourcePath>! nbt_path
+           01234 <start>! integer
+            01234 <end>! integer
+        01234 storage
+         01234 <source>! resource_location
+          01234 <sourcePath>! nbt_path
+           01234 <start>! integer
+            01234 <end>! integer
+       01234 value
+        01234 <value>! nbt_tag
+     01234 merge
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 prepend
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+     01234 set
+      34 compute
+       34 block
+        34 <computePos> block_pos
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+       34 default
+        34 float
+         34 <provider>! context_float_provider
+        34 integer
+         34 <provider>! context_int_provider
+       34 entity
+        34 <computeTarget> entity single_result
+         34 float
+          34 <provider>! context_float_provider
+         34 integer
+          34 <provider>! context_int_provider
+      01234 from
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+      01234 string
+       01234 block
+        34 <source>! block_pos
+         34 <sourcePath>! nbt_path
+          34 <start>! integer
+           34 <end>! integer
+        012 <sourcePos>! block_pos
+         012 <sourcePath>! nbt_path
+          012 <start>! integer
+           012 <end>! integer
+       01234 entity
+        01234 <source>! entity single_result
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+       01234 storage
+        01234 <source>! resource_location
+         01234 <sourcePath>! nbt_path
+          01234 <start>! integer
+           01234 <end>! integer
+      01234 value
+       01234 <value>! nbt_tag
+ 01234 remove
+  01234 block
+   34 <target> block_pos
+    34 <path>! nbt_path
+   012 <targetPos> block_pos
+    012 <path>! nbt_path
+  01234 entity
+   01234 <target> entity single_result
+    01234 <path>! nbt_path
+  01234 storage
+   01234 <target> resource_location
+    01234 <path>! nbt_path
+01234 datapack
+ 01234 disable
+  01234 <name>! quoted_string
+ 01234 enable
+  01234 <name>! quoted_string
+   01234 after
+    01234 <existing>! quoted_string
+   01234 before
+    01234 <existing>! quoted_string
+   01234 first!
+   01234 last!
+ 01234 list!
+  01234 available!
+  01234 enabled!
+01234 defaultgamemode
+ 01234 <gamemode>! gamemode
+1234 dialog
+ 1234 clear
+  1234 <targets>! entity players_only
+ 1234 show
+  1234 <targets> entity players_only
+   1234 <dialog>! dialog
+01234 difficulty!
+ 01234 easy!
+ 01234 hard!
+ 01234 normal!
+ 01234 peaceful!
+01234 effect
+ 01234 clear!
+  01234 <targets>! entity
+   0123 <effect>! resource registry=mob_effect
+   4 <effect>! resource_or_tag registry=mob_effect
+ 01234 give
+  01234 <targets> entity
+   0123 <effect>! resource registry=mob_effect
+    0123 infinite!
+     0123 <amplifier>! integer max=255 min=0
+      0123 <hideParticles>! bool
+    0123 <seconds>! integer max=1000000 min=1
+     0123 <amplifier>! integer max=255 min=0
+      0123 <hideParticles>! bool
+   4 <effect>! resource_or_tag registry=mob_effect
+    4 infinite!
+     4 <amplifier>! integer max=255 min=0
+      4 <hideParticles>! bool
+    4 <seconds>! integer max=1000000 min=1
+     4 <amplifier>! integer max=255 min=0
+      4 <hideParticles>! bool
+01234 enchant
+ 01234 <targets> entity
+  01234 <enchantment>! resource registry=enchantment
+   01234 <level>! integer min=0
+01234 execute
+ 01234 align
+  01234 <axes> swizzle -> execute
+ 01234 anchored
+  01234 <anchor> entity_anchor -> execute
+ 01234 as
+  01234 <targets> entity -> execute
+ 01234 at
+  01234 <targets> entity -> execute
+ 01234 facing
+  01234 entity
+   01234 <targets> entity
+    01234 <anchor> entity_anchor -> execute
+  01234 <pos> vec3 -> execute
+ 01234 if
+  01234 biome
+   01234 <pos> block_pos
+    01234 <biome>! resource_or_tag registry=worldgen/biome -> execute
+  01234 block
+   01234 <pos> block_pos
+    01234 <block>! block_predicate -> execute
+  01234 blocks
+   01234 <start> block_pos
+    01234 <end> block_pos
+     01234 <destination> block_pos
+      01234 all! -> execute
+      01234 masked! -> execute
+  01234 data
+   01234 block
+    34 <source> block_pos
+     34 <path>! nbt_path -> execute
+    012 <sourcePos> block_pos
+     012 <path>! nbt_path -> execute
+   01234 entity
+    01234 <source> entity single_result
+     01234 <path>! nbt_path -> execute
+   01234 storage
+    01234 <source> resource_location
+     01234 <path>! nbt_path -> execute
+  01234 dimension
+   01234 <dimension>! dimension -> execute
+  01234 entity
+   01234 <entities>! entity -> execute
+  01234 function
+   01234 <name> function -> execute
+  01234 items
+   01234 block
+    012 <pos> block_pos
+     012 <slots> item_slots
+      012 <item_predicate>! item_predicate -> execute
+    34 <source> block_pos
+     34 <slots> slot_source
+      34 <item_predicate>! item_predicate -> execute
+   01234 entity
+    012 <entities> entity
+     012 <slots> item_slots
+      012 <item_predicate>! item_predicate -> execute
+    34 <source> entity
+     34 <slots> slot_source
+      34 <item_predicate>! item_predicate -> execute
+  01234 loaded
+   01234 <pos>! block_pos -> execute
+  01234 predicate
+   01234 <predicate>! loot_predicate -> execute
+  01234 score
+   01234 <target> score_holder
+    01234 <targetObjective> objective
+     01234 <
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 <=
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 =
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 >
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 >=
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 matches
+      01234 <range>! int_range -> execute
+  34 slots
+   34 block
+    34 <source> block_pos
+     34 <slots>! slot_source -> execute
+   34 entity
+    34 <source> entity
+     34 <slots>! slot_source -> execute
+  1234 stopwatch
+   1234 <id> resource_location
+    1234 <range>! float_range -> execute
+ 01234 in
+  01234 <dimension> dimension -> execute
+ 01234 on
+  01234 attacker -> execute
+  01234 controller -> execute
+  01234 leasher -> execute
+  01234 origin -> execute
+  01234 owner -> execute
+  01234 passengers -> execute
+  01234 target -> execute
+  01234 vehicle -> execute
+ 01234 positioned
+  01234 as
+   01234 <targets> entity -> execute
+  01234 over
+   01234 <heightmap> heightmap -> execute
+  01234 <pos> vec3 -> execute
+ 01234 rotated
+  01234 as
+   01234 <targets> entity -> execute
+  01234 <rot> rotation -> execute
+ 01234 run ->
+ 01234 store
+  01234 result
+   01234 block
+    34 <target> block_pos
+     34 <path> nbt_path
+      34 byte
+       34 <scale> double -> execute
+      34 double
+       34 <scale> double -> execute
+      34 float
+       34 <scale> double -> execute
+      34 int
+       34 <scale> double -> execute
+      34 long
+       34 <scale> double -> execute
+      34 short
+       34 <scale> double -> execute
+    012 <targetPos> block_pos
+     012 <path> nbt_path
+      012 byte
+       012 <scale> double -> execute
+      012 double
+       012 <scale> double -> execute
+      012 float
+       012 <scale> double -> execute
+      012 int
+       012 <scale> double -> execute
+      012 long
+       012 <scale> double -> execute
+      012 short
+       012 <scale> double -> execute
+   01234 bossbar
+    01234 <id> resource_location
+     01234 max -> execute
+     01234 value -> execute
+   01234 entity
+    01234 <target> entity single_result
+     01234 <path> nbt_path
+      01234 byte
+       01234 <scale> double -> execute
+      01234 double
+       01234 <scale> double -> execute
+      01234 float
+       01234 <scale> double -> execute
+      01234 int
+       01234 <scale> double -> execute
+      01234 long
+       01234 <scale> double -> execute
+      01234 short
+       01234 <scale> double -> execute
+   01234 score
+    01234 <targets> score_holder multiple
+     01234 <objective> objective -> execute
+   01234 storage
+    01234 <target> resource_location
+     01234 <path> nbt_path
+      01234 byte
+       01234 <scale> double -> execute
+      01234 double
+       01234 <scale> double -> execute
+      01234 float
+       01234 <scale> double -> execute
+      01234 int
+       01234 <scale> double -> execute
+      01234 long
+       01234 <scale> double -> execute
+      01234 short
+       01234 <scale> double -> execute
+  01234 success
+   01234 block
+    34 <target> block_pos
+     34 <path> nbt_path
+      34 byte
+       34 <scale> double -> execute
+      34 double
+       34 <scale> double -> execute
+      34 float
+       34 <scale> double -> execute
+      34 int
+       34 <scale> double -> execute
+      34 long
+       34 <scale> double -> execute
+      34 short
+       34 <scale> double -> execute
+    012 <targetPos> block_pos
+     012 <path> nbt_path
+      012 byte
+       012 <scale> double -> execute
+      012 double
+       012 <scale> double -> execute
+      012 float
+       012 <scale> double -> execute
+      012 int
+       012 <scale> double -> execute
+      012 long
+       012 <scale> double -> execute
+      012 short
+       012 <scale> double -> execute
+   01234 bossbar
+    01234 <id> resource_location
+     01234 max -> execute
+     01234 value -> execute
+   01234 entity
+    01234 <target> entity single_result
+     01234 <path> nbt_path
+      01234 byte
+       01234 <scale> double -> execute
+      01234 double
+       01234 <scale> double -> execute
+      01234 float
+       01234 <scale> double -> execute
+      01234 int
+       01234 <scale> double -> execute
+      01234 long
+       01234 <scale> double -> execute
+      01234 short
+       01234 <scale> double -> execute
+   01234 score
+    01234 <targets> score_holder multiple
+     01234 <objective> objective -> execute
+   01234 storage
+    01234 <target> resource_location
+     01234 <path> nbt_path
+      01234 byte
+       01234 <scale> double -> execute
+      01234 double
+       01234 <scale> double -> execute
+      01234 float
+       01234 <scale> double -> execute
+      01234 int
+       01234 <scale> double -> execute
+      01234 long
+       01234 <scale> double -> execute
+      01234 short
+       01234 <scale> double -> execute
+ 01234 summon
+  01234 <entity> resource registry=entity_type -> execute
+ 01234 unless
+  01234 biome
+   01234 <pos> block_pos
+    01234 <biome>! resource_or_tag registry=worldgen/biome -> execute
+  01234 block
+   01234 <pos> block_pos
+    01234 <block>! block_predicate -> execute
+  01234 blocks
+   01234 <start> block_pos
+    01234 <end> block_pos
+     01234 <destination> block_pos
+      01234 all! -> execute
+      01234 masked! -> execute
+  01234 data
+   01234 block
+    34 <source> block_pos
+     34 <path>! nbt_path -> execute
+    012 <sourcePos> block_pos
+     012 <path>! nbt_path -> execute
+   01234 entity
+    01234 <source> entity single_result
+     01234 <path>! nbt_path -> execute
+   01234 storage
+    01234 <source> resource_location
+     01234 <path>! nbt_path -> execute
+  01234 dimension
+   01234 <dimension>! dimension -> execute
+  01234 entity
+   01234 <entities>! entity -> execute
+  01234 function
+   01234 <name> function -> execute
+  01234 items
+   01234 block
+    012 <pos> block_pos
+     012 <slots> item_slots
+      012 <item_predicate>! item_predicate -> execute
+    34 <source> block_pos
+     34 <slots> slot_source
+      34 <item_predicate>! item_predicate -> execute
+   01234 entity
+    012 <entities> entity
+     012 <slots> item_slots
+      012 <item_predicate>! item_predicate -> execute
+    34 <source> entity
+     34 <slots> slot_source
+      34 <item_predicate>! item_predicate -> execute
+  01234 loaded
+   01234 <pos>! block_pos -> execute
+  01234 predicate
+   01234 <predicate>! loot_predicate -> execute
+  01234 score
+   01234 <target> score_holder
+    01234 <targetObjective> objective
+     01234 <
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 <=
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 =
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 >
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 >=
+      01234 <source> score_holder
+       01234 <sourceObjective>! objective -> execute
+     01234 matches
+      01234 <range>! int_range -> execute
+  34 slots
+   34 block
+    34 <source> block_pos
+     34 <slots>! slot_source -> execute
+   34 entity
+    34 <source> entity
+     34 <slots>! slot_source -> execute
+  1234 stopwatch
+   1234 <id> resource_location
+    1234 <range>! float_range -> execute
+01234 experience
+ 01234 add
+  1234 <target> entity players_only
+   1234 <amount>! integer
+    1234 levels!
+    1234 points!
+  0 <targets> entity players_only
+   0 <amount>! integer
+    0 levels!
+    0 points!
+ 01234 query
+  1234 <target> entity players_only single_result
+   1234 levels!
+   1234 points!
+  0 <targets> entity players_only single_result
+   0 levels!
+   0 points!
+ 01234 set
+  1234 <target> entity players_only
+   1234 <amount>! integer min=0
+    1234 levels!
+    1234 points!
+  0 <targets> entity players_only
+   0 <amount>! integer min=0
+    0 levels!
+    0 points!
+1234 fetchprofile
+ 1234 entity
+  1234 <entity>! entity single_result
+ 1234 id
+  1234 <id>! uuid
+ 1234 name
+  1234 <name>! greedy_string
+01234 fill
+ 01234 <from> block_pos
+  01234 <to> block_pos
+   01234 <block>! block_state
+    01234 destroy!
+    01234 hollow!
+    01234 keep!
+    01234 outline!
+    01234 replace!
+     01234 <filter>! block_predicate
+      1234 destroy!
+      1234 hollow!
+      1234 outline!
+      1234 strict!
+    1234 strict!
+01234 fillbiome
+ 01234 <from> block_pos
+  01234 <to> block_pos
+   01234 <biome>! resource registry=worldgen/biome
+    01234 replace
+     01234 <filter>! resource_or_tag registry=worldgen/biome
+01234 forceload
+ 01234 add
+  01234 <from>! column_pos
+   01234 <to>! column_pos
+ 01234 query!
+  01234 <pos>! column_pos
+ 01234 remove
+  01234 all!
+  01234 <from>! column_pos
+   01234 <to>! column_pos
+01234 function
+ 01234 <name>! function
+  01234 with
+   01234 block
+    34 <source>! block_pos
+     34 <path>! nbt_path
+    012 <sourcePos>! block_pos
+     012 <path>! nbt_path
+   01234 entity
+    01234 <source>! entity single_result
+     01234 <path>! nbt_path
+   01234 storage
+    01234 <source>! resource_location
+     01234 <path>! nbt_path
+  01234 <arguments>! nbt_compound_tag
+01234 gamemode
+ 01234 <gamemode>! gamemode
+  01234 <target>! entity players_only
+01234 gamerule
+ 1234 advance_time!
+  1234 <value>! bool
+ 1234 advance_weather!
+  1234 <value>! bool
+ 1234 allow_entering_nether_using_portals!
+  1234 <value>! bool
+ 0 announceAdvancements!
+  0 <value>! bool
+ 0 blockExplosionDropDecay!
+  0 <value>! bool
+ 1234 block_drops!
+  1234 <value>! bool
+ 1234 block_explosion_drop_decay!
+  1234 <value>! bool
+ 0 commandBlockOutput!
+  0 <value>! bool
+ 0 commandModificationBlockLimit!
+  0 <value>! integer
+ 1234 command_block_output!
+  1234 <value>! bool
+ 1234 command_blocks_work!
+  1234 <value>! bool
+ 0 disableElytraMovementCheck!
+  0 <value>! bool
+ 0 disableRaids!
+  0 <value>! bool
+ 0 doDaylightCycle!
+  0 <value>! bool
+ 0 doEntityDrops!
+  0 <value>! bool
+ 0 doFireTick!
+  0 <value>! bool
+ 0 doImmediateRespawn!
+  0 <value>! bool
+ 0 doInsomnia!
+  0 <value>! bool
+ 0 doLimitedCrafting!
+  0 <value>! bool
+ 0 doMobLoot!
+  0 <value>! bool
+ 0 doMobSpawning!
+  0 <value>! bool
+ 0 doPatrolSpawning!
+  0 <value>! bool
+ 0 doTileDrops!
+  0 <value>! bool
+ 0 doTraderSpawning!
+  0 <value>! bool
+ 0 doVinesSpread!
+  0 <value>! bool
+ 0 doWardenSpawning!
+  0 <value>! bool
+ 0 doWeatherCycle!
+  0 <value>! bool
+ 0 drowningDamage!
+  0 <value>! bool
+ 1234 drowning_damage!
+  1234 <value>! bool
+ 1234 elytra_movement_check!
+  1234 <value>! bool
+ 0 enderPearlsVanishOnDeath!
+  0 <value>! bool
+ 1234 ender_pearls_vanish_on_death!
+  1234 <value>! bool
+ 1234 entity_drops!
+  1234 <value>! bool
+ 0 fallDamage!
+  0 <value>! bool
+ 1234 fall_damage!
+  1234 <value>! bool
+ 0 fireDamage!
+  0 <value>! bool
+ 1234 fire_damage!
+  1234 <value>! bool
+ 1234 fire_spread_radius_around_player!
+  1234 <value>! integer min=-1
+ 0 forgiveDeadPlayers!
+  0 <value>! bool
+ 1234 forgive_dead_players!
+  1234 <value>! bool
+ 0 freezeDamage!
+  0 <value>! bool
+ 1234 freeze_damage!
+  1234 <value>! bool
+ 0 globalSoundEvents!
+  0 <value>! bool
+ 1234 global_sound_events!
+  1234 <value>! bool
+ 1234 immediate_respawn!
+  1234 <value>! bool
+ 0 keepInventory!
+  0 <value>! bool
+ 1234 keep_inventory!
+  1234 <value>! bool
+ 0 lavaSourceConversion!
+  0 <value>! bool
+ 1234 lava_source_conversion!
+  1234 <value>! bool
+ 1234 limited_crafting!
+  1234 <value>! bool
+ 1234 locator_bar!
+  1234 <value>! bool
+ 0 logAdminCommands!
+  0 <value>! bool
+ 1234 log_admin_commands!
+  1234 <value>! bool
+ 0 maxCommandChainLength!
+  0 <value>! integer
+ 0 maxCommandForkCount!
+  0 <value>! integer
+ 0 maxEntityCramming!
+  0 <value>! integer
+ 1234 max_block_modifications!
+  1234 <value>! integer min=1
+ 1234 max_command_forks!
+  1234 <value>! integer min=0
+ 1234 max_command_sequence_length!
+  1234 <value>! integer min=0
+ 1234 max_entity_cramming!
+  1234 <value>! integer min=0
+ 1234 max_snow_accumulation_height!
+  1234 <value>! integer max=8 min=0
+ 1234 minecraft:advance_time!
+  1234 <value>! bool
+ 1234 minecraft:advance_weather!
+  1234 <value>! bool
+ 1234 minecraft:allow_entering_nether_using_portals!
+  1234 <value>! bool
+ 1234 minecraft:block_drops!
+  1234 <value>! bool
+ 1234 minecraft:block_explosion_drop_decay!
+  1234 <value>! bool
+ 1234 minecraft:command_block_output!
+  1234 <value>! bool
+ 1234 minecraft:command_blocks_work!
+  1234 <value>! bool
+ 1234 minecraft:drowning_damage!
+  1234 <value>! bool
+ 1234 minecraft:elytra_movement_check!
+  1234 <value>! bool
+ 1234 minecraft:ender_pearls_vanish_on_death!
+  1234 <value>! bool
+ 1234 minecraft:entity_drops!
+  1234 <value>! bool
+ 1234 minecraft:fall_damage!
+  1234 <value>! bool
+ 1234 minecraft:fire_damage!
+  1234 <value>! bool
+ 1234 minecraft:fire_spread_radius_around_player!
+  1234 <value>! integer min=-1
+ 1234 minecraft:forgive_dead_players!
+  1234 <value>! bool
+ 1234 minecraft:freeze_damage!
+  1234 <value>! bool
+ 1234 minecraft:global_sound_events!
+  1234 <value>! bool
+ 1234 minecraft:immediate_respawn!
+  1234 <value>! bool
+ 1234 minecraft:keep_inventory!
+  1234 <value>! bool
+ 1234 minecraft:lava_source_conversion!
+  1234 <value>! bool
+ 1234 minecraft:limited_crafting!
+  1234 <value>! bool
+ 1234 minecraft:locator_bar!
+  1234 <value>! bool
+ 1234 minecraft:log_admin_commands!
+  1234 <value>! bool
+ 1234 minecraft:max_block_modifications!
+  1234 <value>! integer min=1
+ 1234 minecraft:max_command_forks!
+  1234 <value>! integer min=0
+ 1234 minecraft:max_command_sequence_length!
+  1234 <value>! integer min=0
+ 1234 minecraft:max_entity_cramming!
+  1234 <value>! integer min=0
+ 1234 minecraft:max_snow_accumulation_height!
+  1234 <value>! integer max=8 min=0
+ 1234 minecraft:mob_drops!
+  1234 <value>! bool
+ 1234 minecraft:mob_explosion_drop_decay!
+  1234 <value>! bool
+ 1234 minecraft:mob_griefing!
+  1234 <value>! bool
+ 1234 minecraft:natural_health_regeneration!
+  1234 <value>! bool
+ 1234 minecraft:player_movement_check!
+  1234 <value>! bool
+ 1234 minecraft:players_nether_portal_creative_delay!
+  1234 <value>! integer min=0
+ 1234 minecraft:players_nether_portal_default_delay!
+  1234 <value>! integer min=0
+ 1234 minecraft:players_sleeping_percentage!
+  1234 <value>! integer min=0
+ 1234 minecraft:projectiles_can_break_blocks!
+  1234 <value>! bool
+ 1234 minecraft:pvp!
+  1234 <value>! bool
+ 1234 minecraft:raids!
+  1234 <value>! bool
+ 1234 minecraft:random_tick_speed!
+  1234 <value>! integer min=0
+ 1234 minecraft:reduced_debug_info!
+  1234 <value>! bool
+ 1234 minecraft:respawn_radius!
+  1234 <value>! integer min=0
+ 1234 minecraft:send_command_feedback!
+  1234 <value>! bool
+ 1234 minecraft:show_advancement_messages!
+  1234 <value>! bool
+ 1234 minecraft:show_death_messages!
+  1234 <value>! bool
+ 1234 minecraft:spawn_mobs!
+  1234 <value>! bool
+ 1234 minecraft:spawn_monsters!
+  1234 <value>! bool
+ 1234 minecraft:spawn_patrols!
+  1234 <value>! bool
+ 1234 minecraft:spawn_phantoms!
+  1234 <value>! bool
+ 1234 minecraft:spawn_wandering_traders!
+  1234 <value>! bool
+ 1234 minecraft:spawn_wardens!
+  1234 <value>! bool
+ 1234 minecraft:spawner_blocks_work!
+  1234 <value>! bool
+ 1234 minecraft:spectators_generate_chunks!
+  1234 <value>! bool
+ 1234 minecraft:spread_vines!
+  1234 <value>! bool
+ 1234 minecraft:tnt_explodes!
+  1234 <value>! bool
+ 1234 minecraft:tnt_explosion_drop_decay!
+  1234 <value>! bool
+ 1234 minecraft:universal_anger!
+  1234 <value>! bool
+ 1234 minecraft:water_source_conversion!
+  1234 <value>! bool
+ 0 mobExplosionDropDecay!
+  0 <value>! bool
+ 0 mobGriefing!
+  0 <value>! bool
+ 1234 mob_drops!
+  1234 <value>! bool
+ 1234 mob_explosion_drop_decay!
+  1234 <value>! bool
+ 1234 mob_griefing!
+  1234 <value>! bool
+ 0 naturalRegeneration!
+  0 <value>! bool
+ 1234 natural_health_regeneration!
+  1234 <value>! bool
+ 1234 player_movement_check!
+  1234 <value>! bool
+ 0 playersNetherPortalCreativeDelay!
+  0 <value>! integer
+ 0 playersNetherPortalDefaultDelay!
+  0 <value>! integer
+ 0 playersSleepingPercentage!
+  0 <value>! integer
+ 1234 players_nether_portal_creative_delay!
+  1234 <value>! integer min=0
+ 1234 players_nether_portal_default_delay!
+  1234 <value>! integer min=0
+ 1234 players_sleeping_percentage!
+  1234 <value>! integer min=0
+ 0 projectilesCanBreakBlocks!
+  0 <value>! bool
+ 1234 projectiles_can_break_blocks!
+  1234 <value>! bool
+ 1234 pvp!
+  1234 <value>! bool
+ 1234 raids!
+  1234 <value>! bool
+ 0 randomTickSpeed!
+  0 <value>! integer
+ 1234 random_tick_speed!
+  1234 <value>! integer min=0
+ 0 reducedDebugInfo!
+  0 <value>! bool
+ 1234 reduced_debug_info!
+  1234 <value>! bool
+ 1234 respawn_radius!
+  1234 <value>! integer min=0
+ 0 sendCommandFeedback!
+  0 <value>! bool
+ 1234 send_command_feedback!
+  1234 <value>! bool
+ 0 showDeathMessages!
+  0 <value>! bool
+ 1234 show_advancement_messages!
+  1234 <value>! bool
+ 1234 show_death_messages!
+  1234 <value>! bool
+ 0 snowAccumulationHeight!
+  0 <value>! integer
+ 0 spawnChunkRadius!
+  0 <value>! integer max=32 min=0
+ 0 spawnRadius!
+  0 <value>! integer
+ 1234 spawn_mobs!
+  1234 <value>! bool
+ 1234 spawn_monsters!
+  1234 <value>! bool
+ 1234 spawn_patrols!
+  1234 <value>! bool
+ 1234 spawn_phantoms!
+  1234 <value>! bool
+ 1234 spawn_wandering_traders!
+  1234 <value>! bool
+ 1234 spawn_wardens!
+  1234 <value>! bool
+ 1234 spawner_blocks_work!
+  1234 <value>! bool
+ 0 spectatorsGenerateChunks!
+  0 <value>! bool
+ 1234 spectators_generate_chunks!
+  1234 <value>! bool
+ 1234 spread_vines!
+  1234 <value>! bool
+ 0 tntExplosionDropDecay!
+  0 <value>! bool
+ 1234 tnt_explodes!
+  1234 <value>! bool
+ 1234 tnt_explosion_drop_decay!
+  1234 <value>! bool
+ 0 universalAnger!
+  0 <value>! bool
+ 1234 universal_anger!
+  1234 <value>! bool
+ 0 waterSourceConversion!
+  0 <value>! bool
+ 1234 water_source_conversion!
+  1234 <value>! bool
+01234 give
+ 01234 <targets> entity players_only
+  01234 <item>! item_stack
+   01234 <count>! integer min=1
+01234 help!
+ 01234 <command>! greedy_string
+01234 item
+ 34 fill
+  34 block
+   34 <target> block_pos
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+  34 entity
+   34 <target> entity
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+ 01234 modify
+  01234 block
+   012 <pos> block_pos
+    012 <slot> item_slot
+     012 <modifier>! loot_modifier
+   34 <target> block_pos
+    34 <slots> slot_source
+     34 <modifier>! loot_modifier
+  01234 entity
+   34 <target> entity
+    34 <slots> slot_source
+     34 <modifier>! loot_modifier
+   012 <targets> entity
+    012 <slot> item_slot
+     012 <modifier>! loot_modifier
+ 34 override
+  34 block
+   34 <target> block_pos
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+  34 entity
+   34 <target> entity
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+ 01234 replace
+  01234 block
+   012 <pos> block_pos
+    012 <slot> item_slot
+     012 from
+      012 block
+       012 <source> block_pos
+        012 <sourceSlot>! item_slot
+         012 <modifier>! loot_modifier
+      012 entity
+       012 <source> entity single_result
+        012 <sourceSlot>! item_slot
+         012 <modifier>! loot_modifier
+     012 with
+      012 <item>! item_stack
+       012 <count>! integer max=99 min=1
+   34 <target> block_pos
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+  01234 entity
+   34 <target> entity
+    34 <slots> slot_source
+     34 from
+      34 block
+       34 <source> block_pos
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+      34 entity
+       34 <source> entity
+        34 <sourceSlots>! slot_source
+         34 <modifier>! loot_modifier
+     34 with
+      34 <item>! item_stack
+       34 <count>! integer max=99 min=1
+   012 <targets> entity
+    012 <slot> item_slot
+     012 from
+      012 block
+       012 <source> block_pos
+        012 <sourceSlot>! item_slot
+         012 <modifier>! loot_modifier
+      012 entity
+       012 <source> entity single_result
+        012 <sourceSlot>! item_slot
+         012 <modifier>! loot_modifier
+     012 with
+      012 <item>! item_stack
+       012 <count>! integer max=99 min=1
+01234 kill!
+ 01234 <targets>! entity
+01234 list!
+ 01234 uuids!
+01234 locate
+ 01234 biome
+  01234 <biome>! resource_or_tag registry=worldgen/biome
+ 01234 poi
+  01234 <poi>! resource_or_tag registry=point_of_interest_type
+ 01234 structure
+  4 <structure>! resource_or_tag registry=worldgen/structure
+  0123 <structure>! resource_or_tag_key registry=worldgen/structure
+01234 loot
+ 01234 give
+  01234 <players> entity players_only
+   01234 fish
+    01234 <loot_table> loot_table
+     01234 <pos>! block_pos
+      01234 mainhand!
+      01234 offhand!
+      01234 <tool>! item_stack
+   01234 kill
+    01234 <target>! entity single_result
+   01234 loot
+    01234 <loot_table>! loot_table
+   01234 mine
+    01234 <pos>! block_pos
+     01234 mainhand!
+     01234 offhand!
+     01234 <tool>! item_stack
+ 01234 insert
+  01234 <targetPos> block_pos
+   01234 fish
+    01234 <loot_table> loot_table
+     01234 <pos>! block_pos
+      01234 mainhand!
+      01234 offhand!
+      01234 <tool>! item_stack
+   01234 kill
+    01234 <target>! entity single_result
+   01234 loot
+    01234 <loot_table>! loot_table
+   01234 mine
+    01234 <pos>! block_pos
+     01234 mainhand!
+     01234 offhand!
+     01234 <tool>! item_stack
+ 01234 replace
+  01234 block
+   01234 <targetPos> block_pos
+    01234 <slot> item_slot
+     01234 fish
+      01234 <loot_table> loot_table
+       01234 <pos>! block_pos
+        01234 mainhand!
+        01234 offhand!
+        01234 <tool>! item_stack
+     01234 kill
+      01234 <target>! entity single_result
+     01234 loot
+      01234 <loot_table>! loot_table
+     01234 mine
+      01234 <pos>! block_pos
+       01234 mainhand!
+       01234 offhand!
+       01234 <tool>! item_stack
+     01234 <count> integer min=0
+      01234 fish
+       01234 <loot_table> loot_table
+        01234 <pos>! block_pos
+         01234 mainhand!
+         01234 offhand!
+         01234 <tool>! item_stack
+      01234 kill
+       01234 <target>! entity single_result
+      01234 loot
+       01234 <loot_table>! loot_table
+      01234 mine
+       01234 <pos>! block_pos
+        01234 mainhand!
+        01234 offhand!
+        01234 <tool>! item_stack
+  01234 entity
+   01234 <entities> entity
+    01234 <slot> item_slot
+     01234 fish
+      01234 <loot_table> loot_table
+       01234 <pos>! block_pos
+        01234 mainhand!
+        01234 offhand!
+        01234 <tool>! item_stack
+     01234 kill
+      01234 <target>! entity single_result
+     01234 loot
+      01234 <loot_table>! loot_table
+     01234 mine
+      01234 <pos>! block_pos
+       01234 mainhand!
+       01234 offhand!
+       01234 <tool>! item_stack
+     01234 <count> integer min=0
+      01234 fish
+       01234 <loot_table> loot_table
+        01234 <pos>! block_pos
+         01234 mainhand!
+         01234 offhand!
+         01234 <tool>! item_stack
+      01234 kill
+       01234 <target>! entity single_result
+      01234 loot
+       01234 <loot_table>! loot_table
+      01234 mine
+       01234 <pos>! block_pos
+        01234 mainhand!
+        01234 offhand!
+        01234 <tool>! item_stack
+ 01234 spawn
+  01234 <targetPos> vec3
+   01234 fish
+    01234 <loot_table> loot_table
+     01234 <pos>! block_pos
+      01234 mainhand!
+      01234 offhand!
+      01234 <tool>! item_stack
+   01234 kill
+    01234 <target>! entity single_result
+   01234 loot
+    01234 <loot_table>! loot_table
+   01234 mine
+    01234 <pos>! block_pos
+     01234 mainhand!
+     01234 offhand!
+     01234 <tool>! item_stack
+01234 me
+ 01234 <action>! message
+01234 msg
+ 01234 <targets> entity players_only
+  01234 <message>! message
+01234 particle
+ 01234 <name>! particle
+  01234 <pos>! vec3
+   01234 <delta> vec3
+    01234 <speed> float min=0
+     01234 <count>! integer min=0
+      01234 force!
+       01234 <viewers>! entity players_only
+      01234 normal!
+       01234 <viewers>! entity players_only
+01234 place
+ 01234 feature
+  34 <feature>! feature
+   34 <pos>! block_pos
+  012 <feature>! resource_key registry=worldgen/configured_feature
+   012 <pos>! block_pos
+ 01234 jigsaw
+  4 <pool> resource registry=worldgen/template_pool
+   4 <target> resource_location
+    4 <max_depth>! integer max=20 min=1
+     4 <position>! block_pos
+  0123 <pool> resource_key registry=worldgen/template_pool
+   0123 <target> resource_location
+    0123 <max_depth>! integer max=20 min=1
+     0123 <position>! block_pos
+ 01234 structure
+  4 <structure>! resource registry=worldgen/structure
+   4 <pos>! block_pos
+  0123 <structure>! resource_key registry=worldgen/structure
+   0123 <pos>! block_pos
+ 01234 template
+  01234 <template>! resource_location
+   01234 <pos>! block_pos
+    01234 <rotation>! template_rotation
+     01234 <mirror>! template_mirror
+      01234 <integrity>! float max=1 min=0
+       01234 <seed>! integer
+        1234 strict!
+01234 playsound
+ 01234 <sound>! resource_location
+  01234 ambient!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 block!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 hostile!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 master!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 music!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 neutral!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 player!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 record!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  1234 ui!
+   1234 <targets>! entity players_only
+    1234 <pos>! vec3
+     1234 <volume>! float min=0
+      1234 <pitch>! float max=2 min=0
+       1234 <minVolume>! float max=1 min=0
+  01234 voice!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+  01234 weather!
+   01234 <targets>! entity players_only
+    01234 <pos>! vec3
+     01234 <volume>! float min=0
+      01234 <pitch>! float max=2 min=0
+       01234 <minVolume>! float max=1 min=0
+34 posteffect
+ 34 add
+  34 <targets> entity players_only
+   34 <posteffect>! resource_location
+ 34 clear
+  34 <targets>! entity players_only
+ 34 list
+  34 <target>! entity players_only single_result
+ 34 remove
+  34 <targets> entity players_only
+   34 <posteffect>! resource_location
+01234 random
+ 01234 reset
+  01234 *!
+   01234 <seed>! integer
+    01234 <includeWorldSeed>! bool
+     01234 <includeSequenceId>! bool
+  01234 <sequence>! resource_location
+   01234 <seed>! integer
+    01234 <includeWorldSeed>! bool
+     01234 <includeSequenceId>! bool
+ 01234 roll
+  01234 <range>! int_range
+   01234 <sequence>! resource_location
+ 01234 value
+  01234 <range>! int_range
+   01234 <sequence>! resource_location
+01234 recipe
+ 01234 give
+  01234 <targets> entity players_only
+   01234 *!
+   4 <recipe>! resource registry=recipe
+   123 <recipe>! resource_key registry=recipe
+   0 <recipe>! resource_location
+ 01234 take
+  01234 <targets> entity players_only
+   01234 *!
+   4 <recipe>! resource registry=recipe
+   123 <recipe>! resource_key registry=recipe
+   0 <recipe>! resource_location
+01234 reload!
+01234 return
+ 01234 fail!
+ 01234 run ->
+ 01234 <value>! integer
+01234 ride
+ 01234 <target> entity single_result
+  01234 dismount!
+  01234 mount
+   01234 <vehicle>! entity single_result
+1234 rotate
+ 1234 <target> entity single_result
+  1234 facing
+   1234 entity
+    1234 <facingEntity>! entity single_result
+     1234 <facingAnchor>! entity_anchor
+   1234 <facingLocation>! vec3
+  1234 <rotation>! rotation
+01234 say
+ 01234 <message>! message
+01234 schedule
+ 01234 clear
+  012 <function>! greedy_string
+  34 <function>! resource_location
+ 01234 function
+  01234 <function> function
+   01234 <time>! time min=0
+    01234 append!
+    01234 replace!
+01234 scoreboard
+ 01234 objectives
+  01234 add
+   01234 <objective> word
+    01234 <criteria>! objective_criteria
+     01234 <displayName>! component
+  01234 list!
+  01234 modify
+   01234 <objective> objective
+    01234 displayautoupdate
+     01234 <value>! bool
+    01234 displayname
+     01234 <displayName>! component
+    01234 numberformat!
+     01234 blank!
+     01234 fixed
+      01234 <contents>! component
+     01234 styled
+      01234 <style>! style
+    01234 rendertype
+     01234 hearts!
+     01234 integer!
+  01234 remove
+   01234 <objective>! objective
+  01234 setdisplay
+   01234 <slot>! scoreboard_slot
+    01234 <objective>! objective
+ 01234 players
+  01234 add
+   01234 <targets> score_holder multiple
+    01234 <objective> objective
+     01234 <score>! integer min=0
+  01234 display
+   01234 name
+    01234 <targets> score_holder multiple
+     01234 <objective>! objective
+      01234 <name>! component
+   01234 numberformat
+    01234 <targets> score_holder multiple
+     01234 <objective>! objective
+      01234 blank!
+      01234 fixed
+       01234 <contents>! component
+      01234 styled
+       01234 <style>! style
+  01234 enable
+   01234 <targets> score_holder multiple
+    01234 <objective>! objective
+  01234 get
+   01234 <target> score_holder
+    01234 <objective>! objective
+  01234 list!
+   01234 <target>! score_holder
+  01234 operation
+   01234 <targets> score_holder multiple
+    01234 <targetObjective> objective
+     01234 <operation> operation
+      01234 <source> score_holder multiple
+       01234 <sourceObjective>! objective
+  01234 remove
+   01234 <targets> score_holder multiple
+    01234 <objective> objective
+     01234 <score>! integer min=0
+  01234 reset
+   01234 <targets>! score_holder multiple
+    01234 <objective>! objective
+  01234 set
+   01234 <targets> score_holder multiple
+    01234 <objective> objective
+     01234 <score>! integer
+01234 seed!
+01234 setblock
+ 01234 <pos> block_pos
+  01234 <block>! block_state
+   01234 destroy!
+   01234 keep!
+   01234 replace!
+   1234 strict!
+01234 setworldspawn!
+ 01234 <pos>! block_pos
+  0 <angle>! angle
+  1234 <rotation>! rotation
+01234 spawnpoint!
+ 01234 <targets>! entity players_only
+  01234 <pos>! block_pos
+   0 <angle>! angle
+   1234 <rotation>! rotation
+01234 spectate!
+ 01234 <target>! entity single_result
+  01234 <player>! entity players_only single_result
+01234 spreadplayers
+ 01234 <center> vec2
+  01234 <spreadDistance> float min=0
+   01234 <maxRange> float min=1
+    01234 under
+     01234 <maxHeight> integer
+      01234 <respectTeams> bool
+       01234 <targets>! entity
+    01234 <respectTeams> bool
+     01234 <targets>! entity
+01234 stopsound
+ 01234 <targets>! entity players_only
+  01234 *
+   01234 <sound>! resource_location
+  01234 ambient!
+   01234 <sound>! resource_location
+  01234 block!
+   01234 <sound>! resource_location
+  01234 hostile!
+   01234 <sound>! resource_location
+  01234 master!
+   01234 <sound>! resource_location
+  01234 music!
+   01234 <sound>! resource_location
+  01234 neutral!
+   01234 <sound>! resource_location
+  01234 player!
+   01234 <sound>! resource_location
+  01234 record!
+   01234 <sound>! resource_location
+  1234 ui!
+   1234 <sound>! resource_location
+  01234 voice!
+   01234 <sound>! resource_location
+  01234 weather!
+   01234 <sound>! resource_location
+1234 stopwatch
+ 1234 create
+  1234 <id>! resource_location
+ 1234 query
+  1234 <id>! resource_location
+   1234 <scale>! double
+ 1234 remove
+  1234 <id>! resource_location
+ 1234 restart
+  1234 <id>! resource_location
+01234 summon
+ 01234 <entity>! resource registry=entity_type
+  01234 <pos>! vec3
+   01234 <nbt>! nbt_compound_tag
+1234 swing!
+ 1234 <targets>! entity
+  1234 mainhand!
+   34 <animation>! swing_animation
+    34 <duration>! time min=1
+  1234 offhand!
+   34 <animation>! swing_animation
+    34 <duration>! time min=1
+01234 tag
+ 01234 <targets> entity
+  01234 add
+   01234 <name>! word
+  01234 list!
+  01234 remove
+   01234 <name>! word
+01234 team
+ 01234 add
+  01234 <team>! word
+   01234 <displayName>! component
+ 01234 empty
+  01234 <team>! team
+ 01234 join
+  01234 <team>! team
+   01234 <members>! score_holder multiple
+ 01234 leave
+  01234 <members>! score_holder multiple
+ 01234 list!
+  01234 <team>! team
+ 01234 modify
+  01234 <team> team
+   01234 collisionRule
+    01234 always!
+    01234 never!
+    01234 pushOtherTeams!
+    01234 pushOwnTeam!
+   01234 color
+    234 reset!
+    01 <value>! color
+    234 <value>! team_color
+   01234 deathMessageVisibility
+    01234 always!
+    01234 hideForOtherTeams!
+    01234 hideForOwnTeam!
+    01234 never!
+   01234 displayName
+    01234 <displayName>! component
+   01234 friendlyFire
+    01234 <allowed>! bool
+   01234 nametagVisibility
+    01234 always!
+    01234 hideForOtherTeams!
+    01234 hideForOwnTeam!
+    01234 never!
+   01234 prefix
+    01234 <prefix>! component
+   01234 seeFriendlyInvisibles
+    01234 <allowed>! bool
+   01234 suffix
+    01234 <suffix>! component
+ 01234 remove
+  01234 <team>! team
+01234 teammsg
+ 01234 <message>! message
+01234 teleport
+ 01234 <destination>! entity single_result
+ 01234 <location>! vec3
+ 01234 <targets> entity
+  01234 <destination>! entity single_result
+  01234 <location>! vec3
+   01234 facing
+    01234 entity
+     01234 <facingEntity>! entity single_result
+      01234 <facingAnchor>! entity_anchor
+    01234 <facingLocation>! vec3
+   01234 <rotation>! rotation
+01234 tell -> msg
+01234 tellraw
+ 01234 <targets> entity players_only
+  01234 <message>! component
+1234 test
+ 1234 clearall!
+  1234 <radius>! integer
+ 1234 clearthat!
+ 1234 clearthese!
+ 1234 create
+  1234 <id>! resource_location
+   1234 <width>! integer
+    1234 <height> integer
+     1234 <depth>! integer
+ 1234 locate
+  1234 <tests>! resource_selector registry=test_instance
+ 1234 pos!
+  1234 <var>! word
+ 1234 resetclosest!
+ 1234 resetthat!
+ 1234 resetthese!
+ 1234 run
+  1234 <tests>! resource_selector registry=test_instance
+   1234 <numberOfTimes>! integer min=0
+    1234 <untilFailed>! bool
+     123 <rotationSteps>! integer
+      123 <testsPerRow>! integer
+     4 <rotationSteps>! integer max=3 min=0
+      4 <testsPerRow>! integer
+ 1234 runclosest!
+  1234 <numberOfTimes>! integer min=0
+   1234 <untilFailed>! bool
+ 1234 runfailed!
+  1234 <numberOfTimes>! integer min=0
+   1234 <untilFailed>! bool
+    123 <rotationSteps>! integer
+     123 <testsPerRow>! integer
+    4 <rotationSteps>! integer max=3 min=0
+     4 <testsPerRow>! integer
+  1234 <onlyRequiredTests>! bool
+   1234 <numberOfTimes>! integer min=0
+    1234 <untilFailed>! bool
+     123 <rotationSteps>! integer
+      123 <testsPerRow>! integer
+     4 <rotationSteps>! integer max=3 min=0
+      4 <testsPerRow>! integer
+ 1234 runmultiple
+  1234 <tests>! resource_selector registry=test_instance
+   1234 <amount>! integer
+ 1234 runthat!
+  1234 <numberOfTimes>! integer min=0
+   1234 <untilFailed>! bool
+ 1234 runthese!
+  1234 <numberOfTimes>! integer min=0
+   1234 <untilFailed>! bool
+ 1234 stop!
+ 1234 verify
+  1234 <tests>! resource_selector registry=test_instance
+01234 time
+ 01234 add
+  4 <time>! time
+  123 <time>! time min=-2147483648
+  0 <time>! time min=0
+ 1234 of
+  1234 <clock> resource registry=world_clock
+   1234 add
+    4 <time>! time
+    123 <time>! time min=-2147483648
+   1234 pause!
+   1234 query
+    1234 time!
+    1234 <timeline>! resource registry=timeline
+     1234 repetition!
+   1234 rate
+    1234 <rate>! float max=1000 min=1e-05
+   1234 resume!
+   1234 set
+    1234 <time>! time min=0
+    1234 <timemarker>! resource_location
+ 1234 pause!
+ 01234 query
+  0 day!
+  0 daytime!
+  01234 gametime!
+  1234 time!
+  1234 <timeline>! resource registry=timeline
+   1234 repetition!
+ 1234 rate
+  1234 <rate>! float max=1000 min=1e-05
+ 1234 resume!
+ 01234 set
+  0 day!
+  0 midnight!
+  0 night!
+  0 noon!
+  01234 <time>! time min=0
+  1234 <timemarker>! resource_location
+01234 title
+ 01234 <targets> entity players_only
+  01234 actionbar
+   01234 <title>! component
+  01234 clear!
+  01234 reset!
+  01234 subtitle
+   01234 <title>! component
+  01234 times
+   01234 <fadeIn> time min=0
+    01234 <stay> time min=0
+     01234 <fadeOut>! time min=0
+  01234 title
+   01234 <title>! component
+01234 tm -> teammsg
+01234 tp -> teleport
+01234 trigger
+ 01234 <objective>! objective
+  01234 add
+   01234 <value>! integer
+  01234 set
+   01234 <value>! integer
+1234 version!
+01234 w -> msg
+1234 waypoint
+ 1234 list!
+ 1234 modify
+  1234 <waypoint> entity single_result
+   1234 color
+    1234 hex
+     1234 <color>! hex_color
+    1234 reset!
+    1 <color>! color
+    234 <color>! team_color
+   1234 style
+    1234 reset!
+    1234 set
+     1234 <style>! resource_location
+01234 weather
+ 01234 clear!
+  01234 <duration>! time min=1
+ 01234 rain!
+  01234 <duration>! time min=1
+ 01234 thunder!
+  01234 <duration>! time min=1
+01234 worldborder
+ 01234 add
+  01234 <distance>! double max=59999968 min=-59999968
+   0 <time>! integer min=0
+   1234 <time>! time min=0
+ 01234 center
+  01234 <pos>! vec2
+ 01234 damage
+  01234 amount
+   01234 <damagePerBlock>! float min=0
+  01234 buffer
+   01234 <distance>! float min=0
+ 01234 get!
+ 01234 set
+  01234 <distance>! double max=59999968 min=-59999968
+   0 <time>! integer min=0
+   1234 <time>! time min=0
+ 01234 warning
+  01234 distance
+   01234 <distance>! integer min=0
+  01234 time
+   0 <time>! integer min=0
+   1234 <time>! time min=0
+01234 xp -> experience
