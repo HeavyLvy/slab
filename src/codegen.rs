@@ -992,7 +992,10 @@ impl<'a> Gen<'a> {
                     let mut holes = Holes::default();
                     let Some(command) = self.builtin_command(name, args, e.span, &mut holes) else { return ir::Expr::Int(0) };
                     let (ok, value, out) = (self.fresh("ok"), self.fresh("val"), self.fresh("res"));
-                    self.pre.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: None });
+                    // these write no result at all when they run nothing, or a function that returns
+                    // nothing: that is a failure, not what an earlier command left behind
+                    let silent = crate::commands::first_word(&args[0]).is_none_or(|w| matches!(w, "execute" | "function" | "return"));
+                    self.pre.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: silent.then_some(ir::Expr::Int(0)) });
                     self.pre.push(ir::Stmt::Let { name: value.clone(), kind: ir::Kind::Int, init: None });
                     self.pre.push(ir::Stmt::StoreResult { success: ok.clone(), result: value.clone(), command, args: holes.args });
                     // Result::Err is variant 1 (no payload for `()`), Result::Ok is variant 0
@@ -1005,6 +1008,7 @@ impl<'a> Gen<'a> {
                     ir::Expr::var(&out)
                 }
                 "random" => self.random(&args[0], &args[1]),
+                "command.valid" => ir::Expr::IsCommand(Box::new(self.expr(&args[0]))),
                 "print" | "say" => {
                     self.err(e.span, format!("`{}` does not produce a value", name));
                     ir::Expr::Int(0)
@@ -1875,7 +1879,7 @@ impl<'a> Gen<'a> {
                 }
             }
             // value-producing builtins used as statements have no effect
-            "exists" | "tag.has" | "random" => {}
+            "exists" | "tag.has" | "random" | "command.valid" => {}
             other => {
                 let mut holes = Holes::default();
                 match self.builtin_command(other, args, span, &mut holes) {
@@ -2135,7 +2139,7 @@ fn only_reads(e: &ir::Expr) -> bool {
         E::Unary(_, a) | E::ToInt(a) | E::ToData(a) => only_reads(a),
         E::Binary(_, a, b) => only_reads(a) && only_reads(b),
         E::PlayerScore { args, .. } => args.is_empty(),
-        E::Call(..) | E::EntityOf { .. } | E::NewEntity { .. } | E::Concat(_) | E::CommandSuccess { .. } => false,
+        E::Call(..) | E::EntityOf { .. } | E::NewEntity { .. } | E::Concat(_) | E::CommandSuccess { .. } | E::IsCommand(_) => false,
     }
 }
 

@@ -954,7 +954,7 @@ impl<'a> Checker<'a> {
             match BParam::from_type(&p.ty.name.name, p.ty.constant).filter(|_| p.ty.module.is_none() && p.ty.args.is_empty()) {
                 Some(k) => params.push(k),
                 None => {
-                    self.error_hint(p.ty.span, format!("`{}` is not a type an intrinsic can take", p.ty.name.name), "use Target, Coord, Num, Range, any, str, int, const str or const int");
+                    self.error_hint(p.ty.span, format!("`{}` is not a type an intrinsic can take", p.ty.name.name), "use Target, Coord, Num, Range, Command, any, str, int, const str or const int");
                     return;
                 }
             }
@@ -1941,6 +1941,9 @@ impl<'a> Checker<'a> {
     }
 
     fn const_struct(&mut self, id: StructId, fields: &'a [ast::FieldInit], span: Span) -> Option<(ConstVal, Ty)> {
+        if !self.opens_command(id, span, "a `Command` cannot be made by hand, because it stands for text the game has accepted") {
+            return None;
+        }
         let decl: Vec<(String, Ty)> = self.structs[id.0].fields.clone();
         let mut values: Vec<Option<ConstVal>> = vec![None; decl.len()];
         for init in fields {
@@ -2673,6 +2676,36 @@ impl<'a> Checker<'a> {
         h
     }
 
+    /// `Command` of `game.slab`: text the game has accepted. Only the library makes one.
+    fn is_command(&self, id: StructId) -> bool {
+        let s = &self.structs[id.0];
+        s.name == "Command" && self.mods[s.module].std
+    }
+
+    /// Whether the code being checked may look inside `Command`; an error when it may not.
+    fn opens_command(&mut self, id: StructId, span: Span, what: &str) -> bool {
+        if !self.is_command(id) || self.mods[self.cur].std {
+            return true;
+        }
+        self.error_hint(span, what, "`command::parse(text)` gives a `Result<Command, ()>`, and `cmd.text()` is its text");
+        false
+    }
+
+    /// What `run_command` takes: a string, or a `Command`, which stands for its text.
+    fn command_operand(&mut self, e: &'a ast::Expr) -> Expr {
+        let h = self.expr(e, Some(&Ty::Str));
+        match h.ty {
+            Ty::Struct(id) if self.is_command(id) => {
+                let span = h.span;
+                Expr { kind: ExprKind::Field { base: Box::new(h), index: 0, name: crate::commands::PARSED_TEXT.to_owned() }, ty: Ty::Str, span }
+            }
+            _ => {
+                self.mismatch(h.span, &Ty::Str, &h.ty);
+                h
+            }
+        }
+    }
+
     fn coord_operand(&mut self, e: &'a ast::Expr) -> Expr {
         let h = self.expr(e, Some(&Ty::Int));
         if !matches!(h.ty, Ty::Int | Ty::Coord | Ty::Error) {
@@ -2983,6 +3016,9 @@ impl<'a> Checker<'a> {
     }
 
     fn struct_lit(&mut self, id: StructId, fields: &'a [ast::FieldInit], span: Span) -> Expr {
+        if !self.opens_command(id, span, "a `Command` cannot be made by hand, because it stands for text the game has accepted") {
+            return Expr::error(span);
+        }
         let decl: Vec<(String, Ty)> = self.structs[id.0].fields.clone();
         let sname = self.structs[id.0].name.clone();
         let mut values: Vec<Option<Expr>> = (0..decl.len()).map(|_| None).collect();
@@ -3128,6 +3164,7 @@ impl<'a> Checker<'a> {
             return Expr { kind: ExprKind::Field { base: Box::new(b), index: usize::MAX, name: String::new() }, ty: Ty::Error, span };
         }
         match &b.ty {
+            Ty::Struct(id) if !self.opens_command(*id, name.span, "`Command` has no fields") => Expr::error(span),
             Ty::Struct(id) => match self.structs[id.0].fields.iter().position(|(n, _)| *n == name.name) {
                 Some(i) => {
                     let ty = self.structs[id.0].fields[i].1.clone();
@@ -3397,6 +3434,7 @@ impl<'a> Checker<'a> {
                     self.mismatch(h.span, &Ty::Str, &h.ty);
                     h
                 }
+                BParam::Command => self.command_operand(a),
                 BParam::ConstStr => match self.const_expr(a, Some(&Ty::Str)) {
                     Some((ConstVal::Str(s), _)) => Expr { kind: ExprKind::Str(s), ty: Ty::Str, span: a.span },
                     Some((_, t)) => {

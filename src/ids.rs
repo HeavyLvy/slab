@@ -1,21 +1,19 @@
 //! Checks that the ids a program uses exist in the version being built ([`gamedata`]).
 //!
 //! It runs on the checked program, so constants are already text. An id is looked at where a
-//! command takes it (`summon(kind, ..)`), and followed back to where it was written: through
-//! parameters, `let`s, lists and results of functions. Two kinds of values are left alone,
+//! command takes it (`summon(kind, ..)`), and followed back to where it was written (`flow.rs`):
+//! through parameters, `let`s, lists and results of functions. Two kinds of values are left alone,
 //! because they may be something else: a variable that is assigned later, and one the code
 //! compares (`if kind == ""`).
 //! Text made while the game runs cannot be checked.
 //!
 //! A server refuses to load a function that names an id it does not have, so these are errors.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::datapack::{ArgPart, DynKey, Hole, IdOrTag, ResourceLocation, SelectorArg, TARGETS, Target};
 use crate::diag::{Diagnostic, Span};
+use crate::flow::{Assigned, Flow, Place};
 use crate::gamedata;
-use crate::sema::hir::{Block, CtxClause, Expr, ExprKind, Hir, MethodKind, Stmt};
-use crate::syntax::ast::BinOp;
+use crate::sema::hir::{CtxClause, Expr, ExprKind, Hir};
 
 /// What an id has to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -118,248 +116,101 @@ fn check_criteria(text: &str, target: Target, uses: &[String]) -> Result<(), Pro
 
 /// Every id in the program that is not there in `target`. `uses` is the list of `Slab.toml`.
 pub fn check(hir: &Hir, target: Target, uses: &[String]) -> Vec<Diagnostic> {
-    let mut flow = Flow::default();
-    for (i, f) in hir.fns.iter().enumerate() {
-        flow.func = i;
-        flow.block(&f.body);
-    }
-    let mut c = Checker { hir, target, uses, flow, seen: HashSet::new(), out: Vec::new() };
+    let mut found = Found::default();
+    let mut dimensions: Vec<(usize, Span, &str)> = Vec::new();
+    let flow = Flow::read(hir, &mut |p| found.look(p), &mut |func, clause| {
+        if let CtxClause::In(id, span) = clause {
+            dimensions.push((func, *span, id));
+        }
+    });
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let mut report = |module: usize, span: Span, result: Result<(), Problem>| {
+        if let Err((message, hint)) = result {
+            let mut d = Diagnostic::new(message, span).in_file(hir.files.get(module).copied().unwrap_or(0));
+            d.hint = hint;
+            if !out.contains(&d) {
+                out.push(d);
+            }
+        }
+    };
     for o in &hir.objectives {
-        c.report(o.module, o.span, check_criteria(&o.criteria, target, uses));
+        report(o.module, o.span, check_criteria(&o.criteria, target, uses));
     }
-    for (func, span, kind, id) in std::mem::take(&mut c.flow.fixed) {
-        c.report(hir.fns[func].module, span, check_id(kind, &id, target, uses));
+    for (func, span, id) in dimensions {
+        report(hir.fns[func].module, span, check_id(Kind::Dimension, id, target, uses));
     }
-    for (place, kind) in std::mem::take(&mut c.flow.uses) {
-        c.follow(place, kind);
+    for (func, span, kind, id) in &found.fixed {
+        report(hir.fns[*func].module, *span, check_id(*kind, id, target, uses));
     }
-    for (func, name) in std::mem::take(&mut c.flow.bare_particles) {
-        c.bare_particle(func, name);
+    for (place, kind) in &found.uses {
+        for origin in flow.trace(hir, *place, Assigned::Stop) {
+            if let ExprKind::Str(id) = &origin.expr.kind {
+                report(hir.fns[origin.func].module, origin.expr.span, check_id(*kind, id, target, uses));
+            }
+        }
     }
-    c.out
+    for p in &found.bare_particles {
+        report(hir.fns[p.func].module, p.expr.span, check_bare_particle(p.expr, target));
+    }
+    out
 }
 
-/// An expression, and the function it is in. With `element`, any element of the list it is.
-#[derive(Clone, Copy)]
-struct Place<'a> {
-    func: usize,
-    expr: &'a Expr,
-    element: bool,
+/// `particle("minecraft:dust", ..)`: some cannot be shown without saying how.
+fn check_bare_particle(name: &Expr, target: Target) -> Result<(), Problem> {
+    let ExprKind::Str(text) = &name.kind else { return Ok(()) };
+    let Ok(id) = ResourceLocation::parse(text) else { return Ok(()) };
+    if id.namespace() == "minecraft" && gamedata::versions("particle_with_options", id.path()).is_some_and(|v| v.has(target)) {
+        return Err((format!("the particle `{id}` needs options"), Some(format!("they go after the name: `particle(\"{id}\", {{ .. }}, ~, ~, ~)`; https://minecraft.wiki/w/Particle_format lists them"))));
+    }
+    Ok(())
 }
 
-/// Where ids are used, and where the values of variables come from.
+/// Where a program names ids.
 #[derive(Default)]
-struct Flow<'a> {
-    /// The function being read.
-    func: usize,
-    /// What a variable (function, local) is given where it is declared.
-    given: HashMap<(usize, usize), Vec<Place<'a>>>,
-    /// What a parameter (function, position) is given by each call.
-    passed: HashMap<(usize, usize), Vec<Place<'a>>>,
-    returned: HashMap<usize, Vec<&'a Expr>>,
-    /// Variables that are assigned after their declaration, or that the code looks into: their first
-    /// value may be a mark such as `""`, not an id.
-    unsure: HashSet<(usize, usize)>,
+struct Found<'a> {
     uses: Vec<(Place<'a>, Kind)>,
-    /// Ids that are part of a selector or a context block.
+    /// Ids that are part of a selector.
     fixed: Vec<(usize, Span, Kind, String)>,
     /// The names of particles without options.
-    bare_particles: Vec<(usize, &'a Expr)>,
+    bare_particles: Vec<Place<'a>>,
 }
 
-impl<'a> Flow<'a> {
-    fn place(&self, expr: &'a Expr) -> Place<'a> {
-        Place { func: self.func, expr, element: false }
-    }
-
-    fn pass(&mut self, callee: usize, args: &'a [Expr]) {
-        for (i, a) in args.iter().enumerate() {
-            let from = self.place(a);
-            self.passed.entry((callee, i)).or_default().push(from);
-        }
-    }
-
-    fn examine(&mut self, e: &Expr) {
-        if let ExprKind::Local(l) = e.kind {
-            self.unsure.insert((self.func, l.0));
-        }
-    }
-
-    fn block(&mut self, b: &'a Block) {
-        b.stmts.iter().for_each(|s| self.stmt(s));
-    }
-
-    fn stmt(&mut self, s: &'a Stmt) {
-        match s {
-            Stmt::Let { local, init } => {
-                let from = self.place(init);
-                self.given.entry((self.func, local.0)).or_default().push(from);
-                self.expr(init);
-            }
-            Stmt::ForList { var, list, body } => {
-                let from = Place { element: true, ..self.place(list) };
-                self.given.entry((self.func, var.0)).or_default().push(from);
-                self.expr(list);
-                self.block(body);
-            }
-            Stmt::Assign { target, value, .. } => {
-                self.examine(target);
-                self.expr(target);
-                self.expr(value);
-            }
-            Stmt::If { cond, then, els } => {
-                self.expr(cond);
-                self.block(then);
-                self.block(els);
-            }
-            Stmt::While { cond, body } => {
-                self.expr(cond);
-                self.block(body);
-            }
-            Stmt::Loop { body } | Stmt::Block(body) => self.block(body),
-            Stmt::ForRange { start, end, body, .. } => {
-                self.expr(start);
-                self.expr(end);
-                self.block(body);
-            }
-            Stmt::Return(Some(e)) => {
-                self.returned.entry(self.func).or_default().push(e);
-                self.expr(e);
-            }
-            Stmt::Return(None) | Stmt::Break | Stmt::Continue => {}
-            Stmt::Context { clauses, body } => {
-                for c in clauses {
-                    match c {
-                        CtxClause::In(id, span) => self.fixed.push((self.func, *span, Kind::Dimension, id.clone())),
-                        CtxClause::As(e) | CtxClause::At(e) | CtxClause::RotatedAs(e) => self.expr(e),
-                        CtxClause::Positioned(es) | CtxClause::Facing(es) => es.iter().for_each(|e| self.expr(e)),
-                        CtxClause::Rotated(es) => es.iter().for_each(|e| self.expr(e)),
-                        CtxClause::Align(_) | CtxClause::Anchored(_) => {}
-                    }
-                }
-                self.block(body);
-            }
-            Stmt::Start { func, args } => {
-                self.pass(func.0, args);
-                args.iter().for_each(|a| self.expr(a));
-            }
-            Stmt::Expr(e) => self.expr(e),
-        }
-    }
-
-    fn expr(&mut self, e: &'a Expr) {
-        match &e.kind {
-            ExprKind::Call { func, args } => self.pass(func.0, args),
-            ExprKind::Builtin { name, args } => self.builtin(name, args),
+impl<'a> Found<'a> {
+    fn look(&mut self, at: Place<'a>) {
+        match &at.expr.kind {
+            ExprKind::Builtin { name, args } => self.builtin(name, args, at),
             ExprKind::Selector(sel, holes) => {
                 for a in &sel.args {
                     match a {
-                        SelectorArg::Type { id: IdOrTag::Id(id), .. } => self.fixed.push((self.func, e.span, Kind::Entity, id.to_string())),
-                        SelectorArg::Type { id: IdOrTag::Tag(id), .. } => self.fixed.push((self.func, e.span, Kind::EntityTag, id.to_string())),
+                        SelectorArg::Type { id: IdOrTag::Id(id), .. } => self.fixed.push((at.func, at.expr.span, Kind::Entity, id.to_string())),
+                        SelectorArg::Type { id: IdOrTag::Tag(id), .. } => self.fixed.push((at.func, at.expr.span, Kind::EntityTag, id.to_string())),
                         SelectorArg::Dynamic { key: DynKey::Type, value, .. } => {
                             if let [ArgPart::Hole(Hole(n))] = value[..]
-                                && let Some(value) = holes.get(usize::from(n))
+                                && let Some(expr) = holes.get(usize::from(n))
                             {
-                                self.uses.push((self.place(value), Kind::Entity));
+                                self.uses.push((Place { expr, ..at }, Kind::Entity));
                             }
                         }
                         _ => {}
                     }
                 }
             }
-            ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, lhs, rhs } => {
-                self.examine(lhs);
-                self.examine(rhs);
-            }
-            ExprKind::Method { kind: MethodKind::StrLen | MethodKind::StrParseInt, recv: looked_at, .. } | ExprKind::Slice { base: looked_at, .. } => self.examine(looked_at),
-            ExprKind::Match { scrut, arms } => {
-                self.examine(scrut);
-                for a in arms {
-                    a.guard.iter().chain(&a.value).for_each(|e| self.expr(e));
-                    self.block(&a.body);
-                }
-            }
             _ => {}
         }
-        e.for_each_child(&mut |c| self.expr(c));
     }
 
-    fn builtin(&mut self, name: &str, args: &'a [Expr]) {
-        let (at, kind) = match name {
+    fn builtin(&mut self, name: &str, args: &'a [Expr], at: Place<'a>) {
+        let (i, kind) = match name {
             "summon" => (0, Kind::Summoned),
             "particle" => (0, Kind::Particle),
             "effect.give" => (1, Kind::Effect),
             "setblock" => (3, Kind::Block),
             _ => return,
         };
-        let Some(id) = args.get(at) else { return };
-        self.uses.push((self.place(id), kind));
+        let Some(expr) = args.get(i) else { return };
+        self.uses.push((Place { expr, ..at }, kind));
         if kind == Kind::Particle && !matches!(args.get(1).map(|a| &a.kind), Some(ExprKind::Nbt(_))) {
-            self.bare_particles.push((self.func, id));
-        }
-    }
-}
-
-struct Checker<'a> {
-    hir: &'a Hir,
-    target: Target,
-    uses: &'a [String],
-    flow: Flow<'a>,
-    /// Expressions already followed (by address), so that recursion ends and nothing is said twice.
-    seen: HashSet<(*const Expr, bool, Kind)>,
-    out: Vec<Diagnostic>,
-}
-
-impl<'a> Checker<'a> {
-    fn report(&mut self, module: usize, span: Span, result: Result<(), Problem>) {
-        if let Err((message, hint)) = result {
-            let mut d = Diagnostic::new(message, span).in_file(self.hir.files.get(module).copied().unwrap_or(0));
-            d.hint = hint;
-            if !self.out.contains(&d) {
-                self.out.push(d);
-            }
-        }
-    }
-
-    /// Checks the text an expression can be.
-    fn follow(&mut self, Place { func, expr, element }: Place<'a>, kind: Kind) {
-        if !self.seen.insert((std::ptr::from_ref(expr), element, kind)) {
-            return;
-        }
-        let same = |expr| Place { func, expr, element };
-        let next: Vec<Place> = match &expr.kind {
-            ExprKind::Str(id) if !element => {
-                let result = check_id(kind, id, self.target, self.uses);
-                return self.report(self.hir.fns[func].module, expr.span, result);
-            }
-            ExprKind::List(items) if element => items.iter().map(|e| Place { func, expr: e, element: false }).collect(),
-            ExprKind::Index { base, .. } if !element => vec![Place { func, expr: base, element: true }],
-            ExprKind::Match { arms, .. } => arms.iter().filter_map(|a| a.value.as_ref()).map(same).collect(),
-            ExprKind::Call { func: callee, .. } => self.flow.returned.get(&callee.0).into_iter().flatten().map(|e| Place { func: callee.0, expr: e, element }).collect(),
-            ExprKind::Local(l) => {
-                let f = &self.hir.fns[func];
-                if self.flow.unsure.contains(&(func, l.0)) {
-                    return;
-                }
-                let declared = self.flow.given.get(&(func, l.0)).into_iter().flatten();
-                let passed = f.params.iter().position(|p| p == l).and_then(|i| self.flow.passed.get(&(func, i))).into_iter().flatten();
-                // a loop variable is an element of its list, whatever is asked of the variable
-                declared.chain(passed).filter(|p| !(p.element && element)).map(|p| Place { element: p.element || element, ..*p }).collect()
-            }
-            _ => return,
-        };
-        for p in next {
-            self.follow(p, kind);
-        }
-    }
-
-    /// `particle("minecraft:dust", ..)`: some cannot be shown without saying how.
-    fn bare_particle(&mut self, func: usize, name: &Expr) {
-        let ExprKind::Str(text) = &name.kind else { return };
-        let Ok(id) = ResourceLocation::parse(text) else { return };
-        if id.namespace() == "minecraft" && gamedata::versions("particle_with_options", id.path()).is_some_and(|v| v.has(self.target)) {
-            let problem = (format!("the particle `{id}` needs options"), Some(format!("they go after the name: `particle(\"{id}\", {{ .. }}, ~, ~, ~)`; https://minecraft.wiki/w/Particle_format lists them")));
-            self.report(self.hir.fns[func].module, name.span, Err(problem));
+            self.bare_particles.push(Place { expr, ..at });
         }
     }
 }

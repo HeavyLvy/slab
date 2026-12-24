@@ -459,14 +459,36 @@ After the position come the spread `dx, dy, dz` (numbers written out, like `0.2`
 from 512 blocks, `"normal"` from 32) and the players who see it (`@a[distance=..20]`).
 `true` when a player could see it. Without the data the shapes are 1, 4, 9, 10 or 11 arguments.
 
+### `Command`
+
+```slab
+pub struct Command {
+    accepted: str,
+}
+```
+
+A command the game has accepted: `command::parse` makes one from text.
+
+### Methods of `Command`
+
+#### `Command::text`
+
+```slab
+pub fn text(self) -> str
+```
+
+The text of the command, without a `/` in front.
+
 ### `run_command`
 
 ```slab
-pub fn run_command(command: str) -> Result<int, ()>
+pub fn run_command(command: Command) -> Result<int, ()>
 ```
 
 Run any command, written as text without the leading `/`: `run_command("time set day")`.
-The text may be computed at run time. `Ok(n)` carries the command's result (what `/execute
+The text may have values in it (`f"give @a stone {n}"`), but slab has to see which command it
+is. Text that is only known while the game runs has to be made a `Command` first, with
+`command::parse(text)`. `Ok(n)` carries the command's result (what `/execute
 store result` would store: the value of `data get`, the number of entities `kill` killed, ...)
 and `Err(())` means the command failed or did not run. Use this for what slab has no
 function for yet; it is not checked beyond being one line, so a typo only shows up in game.
@@ -679,6 +701,21 @@ pub fn teleport_far(self, to: FarVec3) -> Result<int, ()>
 ```
 
 Move the entity to a position with 6 decimals, anywhere inside the world border.
+
+## `game::command`
+
+Commands from text that is only known while the game runs. `import game::command;` then `command::parse(text)`.
+
+### `parse`
+
+```slab
+pub fn parse(text: str) -> Result<Command, ()>
+```
+
+Ask the game whether the text is a command it can run, such as something a player typed. The
+command does not run: give the `Command` to `run_command` for that. A `/` in front is allowed.
+`Err(())` when the text is not a command, or names something the game does not have. Commands
+of mods work when the mod is there.
 
 ## `game::tag`
 

@@ -101,6 +101,8 @@ pub enum Expr {
     /// Bool: whether the command succeeded (`execute store success`). With `args` the command
     /// contains holes and runs through a macro function. Costs nothing unless the value is used.
     CommandSuccess { command: Box<Command>, args: Vec<(Hole, Expr)> },
+    /// Bool: whether the game accepts this text (Data) as a command. The command does not run.
+    IsCommand(Box<Expr>),
 }
 
 impl Expr {

@@ -1,7 +1,7 @@
 # The standard library
 
-`std` and `game` (with `game::tag` and `game::effect`) are written in slab. Their sources are
-files in the compiler (`src/stdlib/std.slab`, `game.slab`, `game/tag.slab`, `game/effect.slab`),
+`std` and `game` (with `game::tag`, `game::effect` and `game::command`) are written in slab. Their sources are
+files in the compiler (`src/stdlib/std.slab`, `game.slab`, `game/tag.slab`, `game/effect.slab`, `game/command.slab`),
 embedded with `include_str!` and loaded into every project as ordinary modules (`src/stdlib.rs`,
 `src/project.rs`). Hover or ctrl+click on `kill`, `tag::add`, `Entity`, ... in the editor opens
 the declaration and its `///` documentation.
@@ -49,6 +49,19 @@ compiler provides for entity handles (an `int` id on the scoreboard, `docs/lang/
 Selector conversion (`let me = @p;`), `for e in @e`, context blocks and every target argument
 keep working; the declaration is where `game::Entity`, `import game::Entity;` and hover come from.
 
+## Commands
+
+`Command` in `game.slab` is an ordinary struct with one field, but only the library may make one or read the field (`Checker::opens_command`), so having one means that the game accepted the text. `run_command` takes a `Command` or a `str`. A `str` has to be followed back to text in the program that starts with the name of a command: `src/flow.rs` follows it, `src/commands.rs` checks it.
+
+`command::parse` is slab code on top of the intrinsic `command.valid`, which becomes this macro function:
+
+```mcfunction
+return 1
+$$(h0)
+```
+
+The game reads every line of a macro function when it is called, before it runs the first one. When the text is no command, the call fails and nothing runs. When it is one, `return 1` ends the function before the command.
+
 ## Library code written in slab
 
 Not everything in `game.slab` is an intrinsic. `Vec3i`, `NearVec3`, `FarVec3` and the methods of `Entity` (`position`, `is_alive`, `teleport_near`, ...) are plain slab, built on `run_command(text) -> Result<int, ()>`, which runs any command written as text (`docs/lang/compiled-output.md`, "Any command"). This is the rule for new library features: add an intrinsic only when the compiler has to (here `Entity::selector`, which needs the pack's namespace) and write the rest in slab, so ctrl+click shows what it does.
@@ -64,7 +77,7 @@ Not everything in `game.slab` is an intrinsic. `Vec3i`, `NearVec3`, `FarVec3` an
   real file to open; the compiler itself never touches the disk for them.
 - A full path (`game::say(..)`) works without an import: `std` and `game` are always known.
   Everything else is the normal module system: `import game::*;` brings in the functions, `Entity`
-  and the submodules `tag` and `effect`; `import game::tag;` is the module; `import std::print;`
+  and the submodules `tag`, `effect` and `command`; `import game::tag;` is the module; `import std::print;`
   is one item (also `as` another name).
 - Nothing is in scope without an import, and a bare `print(..)` is an error whose hint names the
   path. `game.say(..)` is an error that says to use `::`.

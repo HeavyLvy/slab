@@ -241,6 +241,7 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
                 selected.explain(&mut t.errors);
                 t.errors.extend(selected.errors);
                 t.errors.extend(t.hir.iter().flat_map(|hir| slab::ids::check(hir, target, &uses)));
+                t.errors.extend(t.hir.iter().flat_map(slab::commands::check));
                 hir = t.hir;
                 errors.push((target, t.errors));
                 warnings.push((target, t.warnings));

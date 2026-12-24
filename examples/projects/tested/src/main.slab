@@ -3,6 +3,7 @@ import std::*;
 import game::*;
 import testing::*;
 import branches;
+import commands;
 import collections;
 import versions;
 

@@ -11,6 +11,7 @@ fn blurb(name: &str) -> &'static str {
     match name {
         "std" => "Things that have nothing to do with Minecraft: printing, `Option` and `Result`, and the numbers with decimals. `Option`, `Result`, `Some`, `None`, `Ok` and `Err` need no import; everything else does: `import std::*;` or `import std::print;`.",
         "game" => "Everything that touches the world: chat, entities, blocks, particles, commands. `import game::*;` brings in all of it, or import single names (`import game::{say, tp};`). A full path always works without an import: `game::say(\"hi\")`.",
+        "game::command" => "Commands from text that is only known while the game runs. `import game::command;` then `command::parse(text)`.",
         "game::tag" => "Entity tags (`/tag`). `import game::tag;` then `tag::add(e, \"boss\")`.",
         "game::effect" => "Status effects (`/effect`). `import game::effect;` then `effect::give(@s, \"minecraft:speed\", 10s, 1)`.",
         _ => "",

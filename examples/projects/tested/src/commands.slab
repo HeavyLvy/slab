@@ -1,0 +1,70 @@
+// Commands as text: `run_command`, and `command::parse` for text that is made in game.
+import game::*;
+import testing::*;
+
+global typed: str = "";
+
+fn accepted(text: str) -> bool {
+    typed = text;
+    return command::parse(typed).is_ok();
+}
+
+#[test]
+fn the_game_tells_commands_from_other_text() {
+    for good in ["summon minecraft:chicken 0 -60 0", "/summon minecraft:chicken 0 -60 0", "say hi", "say \"quoted\" \\ and back", "give @a minecraft:diamond 5", "kill @e[type=minecraft:zombie]"] {
+        assert(accepted(good), "a command");
+    }
+    for bad in ["", "/", "//say hi", " say hi", "summon minecraft:chikcen", "sumon minecraft:chicken", "give @a minecraft:dimond", "kill @e[type=zombi]", "execute as @a", "# a comment", "somemod do_thing", "stop"] {
+        assert(!accepted(bad), "not a command");
+    }
+}
+
+#[test]
+fn parsing_does_not_run_the_command() {
+    let cmd = command::parse("summon minecraft:chicken 0 -60 0");
+    assert(cmd.is_ok(), "it is a command");
+    assert(!exists(@e[type=chicken]), "no chicken yet");
+    assert(run_command(cmd.unwrap()).is_ok(), "it runs");
+    assert(exists(@e[type=chicken]), "now there is one");
+}
+
+fn twice(cmd: Command) -> int {
+    run_command(cmd);
+    return run_command(cmd).unwrap_or(-1);
+}
+
+#[test]
+fn a_command_can_be_kept_and_passed_on() {
+    let n = 4;
+    let player = "#typed";
+    typed = f"/scoreboard players add {player} tested {n}";
+    match command::parse(typed) {
+        Ok(cmd) => {
+            assert_eq(twice(cmd), 8, "it ran twice");
+            assert(cmd.text() == "scoreboard players add #typed tested 4", "its text has no slash");
+        }
+        Err(_) => { fail("it is a command"); }
+    }
+    let kept = [command::parse("scoreboard players set #typed tested 1").unwrap(), command::parse("scoreboard players add #typed tested 5").unwrap()];
+    let mut last = 0;
+    for cmd in kept { last = run_command(cmd).unwrap(); }
+    assert_eq(last, 6, "both ran in order");
+}
+
+fn works(text: str) -> bool {
+    return run_command(text).is_ok();
+}
+
+fn works_for_nobody() -> bool {
+    return run_command("execute as @e[tag=nobody] run say never").is_ok();
+}
+
+#[test]
+fn a_command_without_a_result_is_an_error() {
+    // these write no result at all, so what an earlier command left must not be taken for theirs
+    assert(works("scoreboard players set #typed tested 3"), "this one has a result");
+    assert(!works("function tested:nothing"), "there is no such function");
+    assert(works("scoreboard players set #typed tested 3"), "this one has a result");
+    assert(!works("execute as @e[tag=nobody] run say never"), "it ran for nobody");
+    assert(!works_for_nobody(), "nor did this");
+}

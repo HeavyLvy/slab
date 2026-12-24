@@ -4,12 +4,14 @@
 //! typed values in [`datapack`] and lets that module render, validate and write them.
 
 pub mod codegen;
+pub mod commands;
 pub mod compile;
 pub mod cost;
 pub mod datapack;
 pub mod diag;
 pub mod ir;
 pub mod expand;
+pub mod flow;
 pub mod fmt;
 pub mod gamedata;
 pub mod ids;

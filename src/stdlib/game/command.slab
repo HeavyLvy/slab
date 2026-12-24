@@ -1,0 +1,21 @@
+//! Commands whose text is put together while the game runs.
+//!
+//! This file is part of the compiler: `slab` loads it like any other module (see
+//! `docs/lang/stdlib.md`).
+
+import game::*;
+
+/// Whether the game would accept the command. It reads the text without running it.
+#[intrinsic("command.valid")]
+fn valid(text: str) -> bool;
+
+/// Ask the game whether the text is a command it can run, such as something a player typed. The
+/// command does not run: give the `Command` to `run_command` for that. A `/` in front is allowed.
+/// `Err(())` when the text is not a command, or names something the game does not have. Commands
+/// of mods work when the mod is there.
+pub fn parse(text: str) -> Result<Command, ()> {
+    let mut command = text;
+    if command[0..1] == "/" { command = command[1..]; }
+    if !valid(command) { return Err(()); }
+    return Ok(Command { accepted: command });
+}
