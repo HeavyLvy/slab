@@ -1,6 +1,6 @@
 # Plan: Minecraft versions, checked commands, faster branches
 
-Status: **steps 1 and 2 are done.** The others are not started.
+Status: **steps 1 and 2 are done, and the first part of step 3.** The others are not started.
 
 Each step is its own pull request, tested on a real server of every version.
 
@@ -24,6 +24,13 @@ Possible later: text with line breaks. The game can read it from a loot table, w
 
 ## Step 3: commands that are checked
 
+In parts, each its own pull request:
+
+1. **Ids in slab's own functions** (done): [Ids are checked](ids.md). The data is built into the compiler: 450 KB for all versions.
+2. **`/commands`**: the syntax below, with every argument and id checked, blocks with their states.
+3. **The editor**: completion for commands and ids.
+4. **Ids of mods**, read from the mods themselves. Until then `uses` in `Slab.toml` allows them unchecked.
+
 Minecraft's own syntax, written directly in slab, with `$(..)` for values:
 
 ```text
@@ -33,8 +40,6 @@ let hit = /damage @s 4 minecraft:freeze;
 
 **Everything is checked against the version being built:** the command, its arguments, and every id in it. In a `#[minecraft(..)]` block the versions of that block count. Nothing about it depends on a dialect for each version: the syntax is the same, and the data decides what is allowed.
 
-The same check applies to ids in slab's own functions: `summon("minecraft:cwo", ..)` and `effect::give(.., "minecraft:frezing", ..)` become errors too.
-
 | What | Where the data comes from |
 |---|---|
 | Commands and their arguments | `reports/commands.json` of the server's data generator (26.4 changed its format) |
@@ -42,11 +47,7 @@ The same check applies to ids in slab's own functions: `summon("minecraft:cwo", 
 | Items, entities, attributes, effects, sounds, particles, item components, statistics, game rules | `reports/registries.json` |
 | Enchantments, damage types, biomes, structures, loot tables, advancements, and all tags | the files in the server jar's `data/minecraft` |
 
-An id with another namespace is looked up in the project; for ids of mods and other packs there has to be a way to declare them, to be designed with this step.
-
 Limits: the contents of NBT and of item components are not in Mojang's data beyond their names. An id put together while the game runs cannot be known. Both stay for `slab test`. Commands of mods stay with `run_command`.
-
-To settle by measuring: how large the data is for all versions, and whether it is built into the compiler or downloaded once.
 
 ## Step 4: faster `if` and `match`
 

@@ -234,11 +234,13 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
         Ok((project, load_diags)) => {
             // problems of every version the project is for; the rest (hover, completion) reads the newest
             let (mut hir, mut errors, mut warnings) = (None, Vec::new(), Vec::new());
+            let uses = slab::compile::uses_for(&project.root);
             for target in slab::compile::targets_for(&project.root) {
                 let selected = versions::select(&project.modules, target);
                 let mut t = sema::check_modules_tolerant(&selected.inputs(&project.modules));
                 selected.explain(&mut t.errors);
                 t.errors.extend(selected.errors);
+                t.errors.extend(t.hir.iter().flat_map(|hir| slab::ids::check(hir, target, &uses)));
                 hir = t.hir;
                 errors.push((target, t.errors));
                 warnings.push((target, t.warnings));

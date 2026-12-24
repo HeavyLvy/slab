@@ -82,6 +82,8 @@ pub struct ObjectiveDef {
     pub name: String,
     pub module: usize,
     pub criteria: String,
+    /// Where the criteria is written.
+    pub span: Span,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,7 +161,8 @@ pub enum Stmt {
 pub enum CtxClause {
     As(Expr),
     At(Expr),
-    In(String),
+    /// A dimension, and where it is written.
+    In(String, Span),
     Positioned([Expr; 3]),
     Rotated([Expr; 2]),
     RotatedAs(Expr),
@@ -273,7 +276,7 @@ pub enum Pat {
 
 impl Expr {
     /// The direct sub-expressions (not the statements inside a `match`).
-    pub fn for_each_child(&self, f: &mut dyn FnMut(&Expr)) {
+    pub fn for_each_child<'a>(&'a self, f: &mut dyn FnMut(&'a Expr)) {
         match &self.kind {
             ExprKind::Call { args, .. } | ExprKind::Builtin { args, .. } => args.iter().for_each(f),
             ExprKind::Format(parts) => {
@@ -418,7 +421,7 @@ impl Stmt {
                         CtxClause::As(e) | CtxClause::At(e) | CtxClause::RotatedAs(e) => e.calls(out),
                         CtxClause::Positioned(es) | CtxClause::Facing(es) => es.iter().for_each(|e| e.calls(out)),
                         CtxClause::Rotated(es) => es.iter().for_each(|e| e.calls(out)),
-                        CtxClause::In(_) | CtxClause::Align(_) | CtxClause::Anchored(_) => {}
+                        CtxClause::In(..) | CtxClause::Align(_) | CtxClause::Anchored(_) => {}
                     }
                 }
                 body.calls(out);

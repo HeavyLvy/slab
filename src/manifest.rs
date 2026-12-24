@@ -7,6 +7,7 @@
 //! description = "Shown by /datapack list"
 //! namespace = "my_pack"       # optional: when the pack's namespace differs from its name
 //! minecraft = "26.4"          # the game version the pack is for, or a list: ["26.3", "26.4"] (default: the newest)
+//! uses = ["create"]           # optional: mods and other packs whose ids the code names
 //!
 //! [build]
 //! abort-on-unwrap = false     # a failed unwrap() also runs `datapack disable`
@@ -31,7 +32,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::datapack::Target;
+use crate::datapack::{ResourceLocation, Target};
 
 pub const FILE: &str = "Slab.toml";
 /// The directory of the source code, relative to `Slab.toml`.
@@ -45,6 +46,8 @@ pub struct Manifest {
     pub namespace: Option<String>,
     /// The game versions the project is for, as written; empty when it names none.
     pub minecraft: Vec<String>,
+    /// The namespaces of mods and other packs whose ids the code may name, unchecked.
+    pub uses: Vec<String>,
     pub abort_on_unwrap: Option<bool>,
     pub pack_id: Option<String>,
     pub command_limit: Option<i32>,
@@ -142,6 +145,13 @@ impl Manifest {
                         seen.push(t);
                     }
                     m.minecraft = versions;
+                }
+                ("project", "uses") => {
+                    let Value::List(names) = value else { return Err(at(format!("`uses` must be a list of names, such as [\"create\"], not {}", value.kind()))) };
+                    for n in &names {
+                        ResourceLocation::new(n, "x").map_err(|_| at(format!("`uses` holds namespaces, the part of an id before the `:`, and `{n}` is not one")))?;
+                    }
+                    m.uses = names;
                 }
                 ("build", "command-limit") => {
                     let Value::Int(n) = value else { return Err(at(format!("`command-limit` must be a number, not {}", value.kind()))) };
@@ -343,6 +353,8 @@ mod tests {
         assert_eq!(m.command_limit, Some(1_000_000));
         let m = Manifest::parse("[project]\nname = \"a\"\nnamespace = \"custom\"\nminecraft = \"26.2\"\n").unwrap();
         assert_eq!(m.namespace(), "custom");
+        assert_eq!(Manifest::parse("[project]\nname = \"a\"\nuses = [\"create\", \"farmers-delight\"]\n").unwrap().uses, ["create", "farmers-delight"]);
+        assert!(Manifest::parse("[project]\nname = \"a\"\nuses = [\"create:cogwheel\"]\n").unwrap_err().contains("the part of an id before the `:`"));
         assert_eq!(m.minecraft, ["26.2"]);
         let list = |v: &str| Manifest::parse(&format!("[project]\nname = \"a\"\nminecraft = {v}\n"));
         assert_eq!(list("[\"26.3\", \"26.4\"]  # both").unwrap().minecraft, ["26.3", "26.4"]);

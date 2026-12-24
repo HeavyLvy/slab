@@ -663,3 +663,14 @@ fn problems_of_every_listed_version_are_shown() {
     assert!(hover(main.find("minecraft(").unwrap()).contains("for those Minecraft versions"));
     assert!(hover(main.rfind("minecraft(").unwrap()).contains("for those Minecraft versions"));
 }
+
+#[test]
+fn a_wrong_id_is_shown_while_editing() {
+    let main = "import game::*;\n#[load]\nfn boot() {\n    summon(\"minecraft:cwo\", 0, 0, 0);\n    setblock(0, 0, 0, \"create:cogwheel\");\n}\n";
+    let d = Dir::new("ids", &[("Slab.toml", "[project]\nname = \"t\"\nuses = [\"create\"]\n"), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    let found: Vec<String> = ws.open(&uri, main, 1).remove(0).diagnostics.into_iter().map(|d| d.message).collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("there is no entity type `minecraft:cwo`"), "{found:?}");
+}
