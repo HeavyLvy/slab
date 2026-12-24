@@ -502,6 +502,20 @@ fn hover_explains_keywords_attributes_and_literals() {
 }
 
 #[test]
+fn completion_of_list_and_string_methods() {
+    let d = Dir::new("collcomp", &[("main.slab", "")]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("main.slab"));
+    let mut labels = |line: &str| {
+        let src = format!("fn f() {{\n    let mut xs = [1];\n    let s = \"a\";\n    {line}\n}}\n");
+        ws.open(&uri, &src, 1);
+        completion::completions(&ws, &uri, src.find(line).unwrap() + line.len()).unwrap().into_iter().map(|i| i.label).collect::<Vec<_>>()
+    };
+    assert_eq!(labels("xs."), ["push", "pop", "remove", "insert", "extend", "len"]);
+    assert_eq!(labels("s."), ["len", "parse_int"]);
+}
+
+#[test]
 fn completion_after_a_type_name_lists_variants_and_functions() {
     let d = Dir::new("typecomp", &[("main.slab", "")]);
     let mut ws = Workspace::default();

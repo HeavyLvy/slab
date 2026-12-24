@@ -731,6 +731,12 @@ fn visit_hir_expr(e: &HirExpr, offset: usize, best: &mut Option<(u32, HirExpr)>)
             visit_hir_expr(base, offset, best);
             visit_hir_expr(index, offset, best);
         }
+        HirExprKind::Slice { base, start, end, .. } => {
+            visit_hir_expr(base, offset, best);
+            for e in start.iter().chain(end) {
+                visit_hir_expr(e, offset, best);
+            }
+        }
         HirExprKind::Score { holder, .. } => visit_hir_expr(holder, offset, best),
         HirExprKind::Match { scrut, arms } => {
             visit_hir_expr(scrut, offset, best);

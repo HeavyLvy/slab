@@ -75,13 +75,18 @@ A world-acting builtin used as a value becomes `ir::Expr::CommandSuccess`: `set 
 
 `print(f"{name} has {n} points")` is one `tellraw @a {text:"",extra:[...]}`: literal text, a `{score:{name,objective}}` component for each number and an `{nbt,storage}` component for each string, list or struct. Components are read when the message is sent, so there is no escaping problem and no macro. Booleans print as 0/1. All temporaries stay alive until the `tellraw` is emitted.
 
+### Lists, slices, numbers
+
+`push`, `insert` and `extend` are one `data modify`, `pop` and `remove` one `data remove`; a variable index makes it a macro. When the element taken out is used, it is first copied into the payload of a `None`, and only if that worked does the value become `Some` and the element go.
+
+`data modify .. set string <from> <start> <end>` fails when the range does not fit in the text, and also when the result is the empty string. So a slice starts as `""`, the command runs as written, and when it failed the range is made to fit and the command runs again. That second part is left out where a failure can only mean "nothing there": `s[a..]`, `s[a..a + 1]` and `s[a..-b]` with constants. `parse_int` lets the game read the text as the value of a score (`scoreboard players set #slab.parse <ns> $(h0)`), which accepts nothing but a 32-bit number. `random` is `random value a..b`; the game refuses a range of one number, which is why a computed range has a fallback.
+
 ## Backend limits (reported as errors)
 
 | Limit | Why |
 |---|---|
-| `push` onto a list selected by a variable index (`xs[i].push(v)`) | would modify a copy |
 | a score holder must be a selector or string literal (`pts[name]` with a variable `name`) | strings are not substituted into commands |
-| string indexing/slicing, selector parts other than the options listed in "Selector variables", score-holder names chosen at run time | commands need those at compile time (or a bigger macro design) |
+| selector parts other than the options listed in "Selector variables", score-holder names chosen at run time | commands need those at compile time (or a bigger macro design) |
 | a loop runs at most ~21,000 iterations per tick, and far fewer when the body is more than a few commands (a body that calls library functions can cost hundreds) | `max_command_sequence_length` = 65536 commands; the game stops the whole call chain without any message (docs/mc/05-verified-by-slab.md) |
 | no floats | `/compute` is not used yet |
 

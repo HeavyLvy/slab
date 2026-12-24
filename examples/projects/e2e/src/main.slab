@@ -125,6 +125,12 @@ global r_reuse_count: int = 0;
 global r_reuse_inc: int = 0;
 global r_reuse_scope: int = 0;
 global r_reuse_tag: int = 0;
+global r_coll_list: int = 0;
+global r_coll_taken: int = 0;
+global r_coll_nested: int = 0;
+global r_coll_text: str = "";
+global r_coll_number: int = 0;
+global r_coll_random: int = 0;
 global r_pos_x: int = 0;
 global r_pos_y: int = 0;
 global r_pos_z: int = 0;
@@ -452,6 +458,31 @@ fn reuse_test() {
     if exists(reuse_tagged("reuse_c")) { r_reuse_tag = 1; }
 }
 
+// Taking elements out of lists and cutting strings: each result is spelled as one number or text.
+fn collection_test() {
+    let mut xs = [1, 2, 3, 4, 5];
+    xs.pop();                                        // 1 2 3 4
+    let two = xs.remove(1).unwrap_or(0);             // 1 3 4
+    xs.insert(0, 9);                                 // 9 1 3 4
+    xs.extend([7, 8]);                               // 9 1 3 4 7 8
+    let last = xs.pop().unwrap_or(0);                // 9 1 3 4 7
+    let mut spelled = 0;
+    for x in xs { spelled = spelled * 10 + x; }
+    r_coll_list = spelled;
+    r_coll_taken = two * 10 + last;
+    let mut rows = [[1], [2]];
+    let row = 1;
+    rows[row].push(3);
+    r_coll_nested = rows[1].len() * 10 + rows[0].len();
+    let word = "slab";
+    let far = 99;
+    r_coll_text = word[0..1] + word[-1..] + word[1..far] + word[far..];
+    r_coll_number = "-41".parse_int().unwrap_or(0);
+    let roll = random(1..=6);
+    r_coll_random = random(5..=5);
+    if roll >= 1 && roll <= 6 { r_coll_random += 1; }
+}
+
 fn world_test() {
     // explicit coordinates: the console runs at the world spawn, which differs per world, so
     // "here" may not be in the chunk the harness force-loads (chunk 0 0)
@@ -488,6 +519,7 @@ fn world_test() {
     motion_world_test();
     start marker_ring(summon("minecraft:marker", 8, 80, 8), 200);
     string_test();
+    collection_test();
     selector_test();
     equality_test();
     enum_test();

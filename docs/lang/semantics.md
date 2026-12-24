@@ -81,7 +81,23 @@ Builtins that act on the world return `bool`: **did the command work?** `if !tp(
 | `game::particle(kind [, { options }] [, x, y, z [, dx, dy, dz, speed, count [, mode [, viewers]]]])` | `bool` | the particle's data is its own argument, a `{ .. }` of constants right after the kind: `particle("item", { item: { id: "minecraft:diamond", count: 1 } }, ~, ~1, ~, 0.2, 0.2, 0.2, 0.1, 20, "force")`; `dx dy dz speed` are numbers written out (`0.2`), `count` any `int`, `mode` `"force"`/`"normal"`; 1, 4, 9, 10 or 11 arguments besides the data |
 | `game::summon(id [, x, y, z])` | `game::Entity` | `id` is any `str` |
 
-Methods: `list.push(x)` (needs a mutable place), `list.len()`, `str.len()`. Whether the *backend* can lower each builtin yet is separate from this table; a builtin the backend lacks is reported by the lowering, not here.
+**Methods of lists and strings.** The ones that change the list need a mutable place; the place may contain variable indices (`rows[i].xs.push(1)`).
+
+| Method | Returns | Notes |
+|---|---|---|
+| `xs.push(x)` | `()` | at the end |
+| `xs.pop()` | `Option<T>` | takes the last element out; `None` when the list is empty |
+| `xs.remove(i)` | `Option<T>` | takes the element at `i` out, `-1` being the last like in `xs[-1]`; `None` when there is none |
+| `xs.insert(i, x)` | `()` | before the element at `i`; an `i` past the end changes nothing, a constant below 0 is an error |
+| `xs.extend(ys)` | `()` | a copy of every element of `ys`, which may be `xs` itself |
+| `xs.len()`, `s.len()` | `int` | |
+| `s.parse_int()` | `Option<int>` | digits with an optional `-`, within the range of an `int`; anything else is `None` |
+
+**Slices**: `s[a..b]`, `s[a..=b]`, `s[a..]` and `s[..b]` on a `str` give a new `str`. An index below 0 counts from the end (`s[-2..]`, `s[..-1]`). A range never fails: it is cut short where the text ends, and one with nothing in it gives `""`. A range of constants that is empty for every text (`s[2..1]`) is an error. Lists have no slices.
+
+`std::random(range)` gives an `int` from `1..=6` or `0..n`, both ends computed or not. A range that is empty at run time gives its first number; an empty constant range is an error.
+
+Whether the *backend* can lower each builtin yet is separate from this table; a builtin the backend lacks is reported by the lowering, not here.
 
 ## Selectors
 

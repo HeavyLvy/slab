@@ -24,11 +24,12 @@ Parameter types in an intrinsic are one of:
 |---|---|
 | `Target` | a selector (`@a[tag=x]`) or an `Entity` |
 | `Coord` | an `int` expression or a relative coordinate (`~`, `^2`) |
+| `Range` | a range of `int`s with both ends, `1..=6` or `0..n` (for `random`); the code generator gets its first and last number |
 | `any` | any storable value (for `print`) |
 | `str`, `int` | an expression; a computed one reaches the command at run time (a macro) |
 | `const str`, `const int` | a value known at compile time (it becomes part of a selector) |
 
-The result is `bool` (did the command work), an `Entity` (`summon`), or nothing.
+The result is `bool` (did the command work), an `int` (`random`), an `Entity` (`summon`), or nothing.
 
 `id` must be one of the names in `sema::builtins::IDS`; code generation (`codegen.rs`,
 `builtin_command` / `builtin_stmt`) matches on it and builds the typed commands. A test checks

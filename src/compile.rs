@@ -132,27 +132,35 @@ fn load_and_check(entry: &Path) -> Result<Loaded, CompileError> {
     // a mistake in Slab.toml is reported even when only checking
     let (project_dir, manifest) = project_manifest(&project.root)?;
     let inputs: Vec<ModuleInput> = project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
-    let mut naming = if manifest.as_ref().and_then(|m| m.naming).unwrap_or(true) { naming_warnings(&project) } else { Vec::new() };
+    let mut lints = lint_warnings(&project, &lint_rules(&project_dir, manifest.as_ref()));
     match sema::check_modules(&inputs) {
         Ok(mut checked) => {
-            checked.warnings.append(&mut naming);
+            checked.warnings.append(&mut lints);
             Ok((project, checked, project_dir, manifest))
         }
         Err(mut report) => {
-            report.warnings.append(&mut naming);
+            report.warnings.append(&mut lints);
             Err(CompileError::Source { sources: project.sources, errors: report.errors, warnings: report.warnings })
         }
     }
 }
 
-/// The naming warnings of the project's own modules (not the library's).
-pub fn naming_warnings(project: &project::Project) -> Vec<Diagnostic> {
-    project.modules.iter().filter(|m| !m.std).flat_map(|m| lint::naming(&m.program, m.file)).collect()
+/// The style warnings of the project's own modules (not the library's).
+pub fn lint_warnings(project: &project::Project, rules: &lint::Rules) -> Vec<Diagnostic> {
+    project.modules.iter().filter(|m| !m.std).flat_map(|m| lint::warnings(&m.program, m.file, rules)).collect()
 }
 
-/// Whether `Slab.toml` (looked for from the source root `root`) leaves the naming warnings on.
-pub fn naming_enabled(root: &Path) -> bool {
-    project_manifest(root).ok().and_then(|(_, m)| m).and_then(|m| m.naming).unwrap_or(true)
+fn lint_rules(project_dir: &Path, manifest: Option<&Manifest>) -> lint::Rules {
+    let namespace = manifest.map_or_else(|| default_namespace(project_dir), Manifest::namespace);
+    lint::Rules { naming: manifest.and_then(|m| m.naming).unwrap_or(true), own_storage: manifest.and_then(|m| m.own_storage).unwrap_or(true).then_some(namespace) }
+}
+
+/// The warnings `[lint]` in `Slab.toml` (looked for from the source root `root`) leaves on.
+pub fn lint_rules_for(root: &Path) -> lint::Rules {
+    match project_manifest(root) {
+        Ok((dir, manifest)) => lint_rules(&dir, manifest.as_ref()),
+        Err(_) => lint_rules(root, None),
+    }
 }
 
 /// Parses and type-checks a project.
@@ -587,9 +595,54 @@ mod tests {
 
     #[test]
     fn backend_limits_have_clear_messages() {
-        assert!(build_err("fn f(i: int) { let mut x = [[1]]; x[i].push(2); }").contains("variable index"));
         assert!(build_err("objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }").contains("score holder must be a selector or a string literal"));
         assert!(build_err("fn f() { tp(@s, ~, ^, ~); }").contains("cannot mix world"));
+    }
+
+    #[test]
+    fn list_methods_are_one_command_when_the_result_is_not_used() {
+        let c = build_main("global xs: list<int> = []; fn f() { xs.pop(); xs.remove(0); xs.insert(1, 5); xs.extend(xs); }");
+        assert_eq!(
+            fn_text(&c, "t:f").lines().collect::<Vec<_>>(),
+            ["data remove storage t:globals xs[-1]", "data remove storage t:globals xs[0]", "data modify storage t:globals xs insert 1 value 5", "data modify storage t:globals xs append from storage t:globals xs[]"]
+        );
+        // used: the element is copied, and only removed when there was one
+        let c = build_main("global xs: list<int> = []; fn f() -> int { return xs.pop().unwrap_or(0); }");
+        let f = fn_text(&c, "t:f");
+        assert!(f.contains("data modify storage t:vars f.v_opt.f0 set from storage t:globals xs[-1]\nexecute if data storage t:vars f.v_opt.f0 run function t:f/b0"), "{f}");
+        assert!(fn_text(&c, "t:f/b0").contains("data remove storage t:globals xs[-1]"));
+    }
+
+    #[test]
+    fn a_list_chosen_by_a_variable_index_is_changed_in_place() {
+        let c = build_main("global xs: list<list<int>> = []; fn f(i: int) { xs[i].push(2); xs[i].pop(); xs[i].insert(i, 3); xs[i].extend([4]); }");
+        assert_eq!(fn_text(&c, "t:f/m0").trim(), "$data modify storage t:globals xs[$(h0)] append value 2");
+        assert_eq!(fn_text(&c, "t:f/m1").trim(), "$data remove storage t:globals xs[$(h0)][-1]");
+        assert_eq!(fn_text(&c, "t:f/m2").trim(), "$data modify storage t:globals xs[$(h0)] insert $(h1) value 3");
+        assert_eq!(fn_text(&c, "t:f/m3").trim(), "$data modify storage t:globals xs[$(h0)] append from storage t:vars f.v_tmp[]");
+    }
+
+    #[test]
+    fn a_slice_only_checks_its_range_when_it_can_miss() {
+        // one character, or everything after an index: a failure means there is nothing to take
+        for (range, args) in [("0..1", "0 1"), ("2..", "2"), ("0..-1", "0 -1"), ("1..=-1", "1")] {
+            let c = build_main(&format!("global s: str = \"\"; global c: str = \"\"; fn f() {{ c = s[{range}]; }}"));
+            let f = fn_text(&c, "t:f");
+            assert!(f.contains(&format!("set value \"\"\ndata modify storage t:vars f.v_cut set string storage t:globals s {args}\n")), "{range}: {f}");
+            assert!(!f.contains("execute"), "{range}: {f}");
+        }
+        let c = build_main("global s: str = \"\"; global c: str = \"\"; fn f() { c = s[1..9]; }");
+        assert!(fn_text(&c, "t:f").contains("execute if score #f.v_ok t matches 0 run function t:f/b0"));
+        assert_eq!(fn_text(&c, "t:f/b0").trim(), "data modify storage t:vars f.v_cut set string storage t:globals s 1");
+    }
+
+    #[test]
+    fn random_and_parse_int() {
+        let c = build_main("fn f() -> int { return random(1..7); } fn g(s: str) -> int { return s.parse_int().unwrap_or(0); } fn h(n: int) -> int { return random(n..=n); }");
+        assert!(fn_text(&c, "t:f").contains("run random value 1..6"));
+        assert_eq!(fn_text(&c, "t:g/m0").trim(), "$return run scoreboard players set #slab.parse t $(h0)");
+        // the game refuses a range of one number, so the first number is the fallback
+        assert_eq!(fn_text(&c, "t:h/b0").trim(), "scoreboard players operation #h.v_val t = #h.v_n t");
     }
 
     #[test]
@@ -1138,10 +1191,10 @@ mod tests {
 
     #[test]
     fn backend_limits_are_reported_with_spans() {
-        let d = Dir::new("limit", &[("main.slab", "fn f(i: int) { let mut xs = [[1], [2]]; xs[i].push(3); }")]);
+        let d = Dir::new("limit", &[("main.slab", "objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }")]);
         let Err(e) = compile(&d.0, &Options::default()) else { panic!() };
         let text = e.render();
-        assert!(text.contains("cannot `push` to a list chosen by a variable index"), "{text}");
+        assert!(text.contains("score holder must be a selector or a string literal"), "{text}");
         assert!(text.contains("main.slab:1:"), "{text}");
     }
 

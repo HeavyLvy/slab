@@ -96,6 +96,40 @@ fn collections() {
 }
 ```
 
+A list can grow and shrink at any place:
+
+```slab
+fn queue() {
+    let mut waiting = ["Ann", "Bob", "Cy"];
+    let last = waiting.pop();                    // Some("Cy"), or None when the list is empty
+    let first = waiting.remove(0);               // Some("Ann"): the element at an index
+    waiting.insert(0, "Dee");                    // before the element at that index
+    waiting.extend(["Eve", "Flo"]);              // all of another list, at the end
+    waiting.pop();                               // the result may be ignored
+    print(f"{last.unwrap_or("nobody")} and {first.unwrap_or("nobody")} left");
+}
+```
+
+A range cuts a piece out of a string. It is written like the range of a `for`, a missing side means "from the start" or "to the end", and a number below 0 counts from the end. A range that reaches past the text stops where the text ends, so `"abc"[0..10]` is `"abc"`.
+
+```slab
+fn cutting(line: str) {
+    let first = line[0..1];                      // one character
+    let rest = line[1..];                        // everything after it
+    let without_last = line[..-1];
+    let amount = "42".parse_int().unwrap_or(0);  // None for anything but a whole number
+    print(f"{first} {rest} {without_last} {amount}");
+}
+```
+
+## Random numbers
+
+```slab
+fn roll() -> int {
+    return random(1..=6);                        // 1 to 6; random(0..n) gives 0 to n - 1
+}
+```
+
 ## Constants and globals
 
 ```slab

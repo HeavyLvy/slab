@@ -17,7 +17,7 @@ mod task;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::datapack::{self, Anchor, Axes, Clause, Command, Compound, Coord, Effect, HolderName, Hole, Nbt, NbtPath, Num, Pos, ResourceLocation, Rotation, ScoreHolder, Selector, TagAction, Word};
+use crate::datapack::{self, Anchor, Arg, Axes, Clause, Command, Compound, Coord, Effect, HolderName, Hole, Nbt, NbtPath, Num, Objective, Pos, ResourceLocation, Rotation, ScoreHolder, Scoreboard, Selector, TagAction, Word};
 use crate::diag::{Diagnostic, SourceMap, Span};
 use crate::ir;
 use crate::sema::hir as h;
@@ -640,7 +640,7 @@ impl<'a> Gen<'a> {
                         kind: kind_of(&elem_ty),
                         init: Some(from_data(ir::Expr::Field(ir::VarRef::Local(iter.clone()), first.clone()), &elem_ty)),
                     },
-                    ir::Stmt::Remove { target: ir::VarRef::Local(iter.clone()), path: first },
+                    ir::Stmt::Remove { target: ir::VarRef::Local(iter.clone()), path: first, args: Vec::new() },
                 ];
                 body_ir.extend(self.block(body));
                 self.loops.pop();
@@ -867,13 +867,31 @@ impl<'a> Gen<'a> {
             h::ExprKind::Method { kind: h::MethodKind::ListPush, recv, args } => {
                 let mut holes = Holes::default();
                 let (var, path) = self.place(recv, &mut holes);
-                if !holes.args.is_empty() {
-                    // appending to a copy would silently do nothing
-                    self.err(recv.span, "cannot `push` to a list chosen by a variable index yet (it would only modify a copy); use a constant index");
-                }
                 let v = to_data(self.expr(&args[0]), &args[0].ty);
                 self.flush(out);
-                out.push(ir::Stmt::Append { target: var, path, value: v });
+                out.push(ir::Stmt::Append { target: var, path, value: v, args: holes.args });
+            }
+            h::ExprKind::Method { kind: h::MethodKind::ListInsert, recv, args } => {
+                let mut holes = Holes::default();
+                let (var, path) = self.place(recv, &mut holes);
+                let at = self.int_arg(&args[0], &mut holes);
+                let v = to_data(self.expr(&args[1]), &args[1].ty);
+                self.flush(out);
+                out.push(ir::Stmt::Insert { target: var, path, at, value: v, args: holes.args });
+            }
+            h::ExprKind::Method { kind: h::MethodKind::ListExtend, recv, args } => {
+                let mut holes = Holes::default();
+                let (var, path) = self.place(recv, &mut holes);
+                let source = self.place_static(&args[0]);
+                self.flush(out);
+                out.push(ir::Stmt::Extend { target: var, path, source, args: holes.args });
+            }
+            // the element taken out is not used: just remove it
+            h::ExprKind::Method { kind: h::MethodKind::ListPop | h::MethodKind::ListRemove, recv, args } => {
+                let mut holes = Holes::default();
+                let (var, path) = self.taken(recv, args.first(), &mut holes);
+                self.flush(out);
+                out.push(ir::Stmt::Remove { target: var, path, args: holes.args });
             }
             h::ExprKind::Match { scrut, arms } => {
                 self.match_value(e, scrut, arms);
@@ -985,6 +1003,7 @@ impl<'a> Gen<'a> {
                     self.pre.push(ir::Stmt::If { cond: ir::Expr::bin(ir::BinOp::Ne, ir::Expr::var(&ok), ir::Expr::Int(0)), then, els: Vec::new() });
                     ir::Expr::var(&out)
                 }
+                "random" => self.random(&args[0], &args[1]),
                 "print" | "say" => {
                     self.err(e.span, format!("`{}` does not produce a value", name));
                     ir::Expr::Int(0)
@@ -1009,11 +1028,33 @@ impl<'a> Gen<'a> {
                     let (var, path) = self.place_static(recv);
                     ir::Expr::Len(var, path)
                 }
-                h::MethodKind::ListPush => {
-                    self.err(e.span, "`push` can only be used as a statement");
+                h::MethodKind::ListPop | h::MethodKind::ListRemove => {
+                    let mut holes = Holes::default();
+                    let (var, path) = self.taken(recv, args.first(), &mut holes);
+                    // None, and Some(element) when there is one to copy
+                    let out = self.option_none();
+                    let slot = NbtPath::new().key("f0");
+                    let element = ir::Expr::Field(var.clone(), path.clone());
+                    self.pre.push(ir::Stmt::WriteAt { target: ir::VarRef::Local(out.clone()), path: slot.clone(), value: element, args: holes.args.clone() });
+                    let then = vec![
+                        ir::Stmt::SetField { target: ir::VarRef::Local(out.clone()), path: NbtPath::new().key("t"), value: ir::Expr::Data(Nbt::Int(1)) },
+                        ir::Stmt::Remove { target: var, path, args: holes.args },
+                    ];
+                    self.pre.push(ir::Stmt::If { cond: ir::Expr::Exists(ir::VarRef::Local(out.clone()), slot), then, els: Vec::new() });
+                    ir::Expr::var(&out)
+                }
+                h::MethodKind::StrParseInt => self.parse_int(recv, e.span),
+                h::MethodKind::ListPush | h::MethodKind::ListInsert | h::MethodKind::ListExtend => {
+                    let name = match kind {
+                        h::MethodKind::ListPush => "push",
+                        h::MethodKind::ListInsert => "insert",
+                        _ => "extend",
+                    };
+                    self.err(e.span, format!("`{name}` can only be used as a statement"));
                     ir::Expr::Int(0)
                 }
             },
+            h::ExprKind::Slice { base, start, end, inclusive } => self.cut(base, start.as_deref(), end.as_deref(), *inclusive),
             h::ExprKind::Field { .. } | h::ExprKind::Index { .. } => {
                 let mut holes = Holes::default();
                 let (var, path) = self.place(e, &mut holes);
@@ -1091,6 +1132,180 @@ impl<'a> Gen<'a> {
         from_data(ir::Expr::var(&t), ty)
     }
 
+    /// An integer argument of a command: a literal as it is, anything else as a hole.
+    fn int_arg(&mut self, e: &h::Expr, holes: &mut Holes) -> Arg<i32> {
+        match e.kind {
+            h::ExprKind::Int(n) => Arg::Lit(n),
+            _ => Arg::Hole(self.hole(holes, e)),
+        }
+    }
+
+    /// The element of the list `recv` that `remove(index)` or `pop()` (no index) takes out.
+    fn taken(&mut self, recv: &h::Expr, index: Option<&h::Expr>, holes: &mut Holes) -> (ir::VarRef, NbtPath) {
+        let (var, path) = self.place(recv, holes);
+        let path = match index.map(|i| self.int_arg(i, holes)) {
+            None => path.index(-1),
+            Some(Arg::Lit(n)) => path.index(n),
+            Some(Arg::Hole(h)) => path.index_hole(h),
+        };
+        (var, path)
+    }
+
+    /// A new local that holds `None`.
+    fn option_none(&mut self) -> String {
+        let out = self.fresh("opt");
+        self.pre.push(ir::Stmt::Let { name: out.clone(), kind: ir::Kind::Data, init: Some(ir::Expr::Data(Nbt::Compound(Compound::new().with("t", 0)))) });
+        out
+    }
+
+    /// `text.parse_int()`: the game reads the text as the value of a score. It refuses anything but
+    /// the digits of a 32-bit number with an optional `-`.
+    fn parse_int(&mut self, text: &h::Expr, span: Span) -> ir::Expr {
+        let mut holes = Holes::default();
+        let v = self.expr(text);
+        let h = self.hole_str(&mut holes, v);
+        let (holder, objective) = match (HolderName::new("#slab.parse"), Objective::new(&self.namespace)) {
+            (Ok(h), Ok(o)) => (h, o),
+            _ => {
+                self.err(span, "the namespace cannot be used as an objective");
+                return ir::Expr::Int(0);
+            }
+        };
+        let command = Command::Scoreboard(Scoreboard::PlayersSet { targets: ScoreHolder::Name(holder), objective, value: Arg::Hole(h) });
+        let (ok, value) = self.store_result(command, holes);
+        let out = self.option_none();
+        let then = vec![
+            ir::Stmt::SetField { target: ir::VarRef::Local(out.clone()), path: NbtPath::new().key("t"), value: ir::Expr::Data(Nbt::Int(1)) },
+            ir::Stmt::SetField { target: ir::VarRef::Local(out.clone()), path: NbtPath::new().key("f0"), value: ir::Expr::ToData(Box::new(ir::Expr::var(&value))) },
+        ];
+        self.pre.push(ir::Stmt::If { cond: ir::Expr::bin(ir::BinOp::Ne, ir::Expr::var(&ok), ir::Expr::Int(0)), then, els: Vec::new() });
+        ir::Expr::var(&out)
+    }
+
+    /// `random(first..=last)`. The game refuses a range of one number (and an empty one), so those
+    /// give `first`.
+    fn random(&mut self, first: &h::Expr, last: &h::Expr) -> ir::Expr {
+        if let (h::ExprKind::Int(a), h::ExprKind::Int(b)) = (&first.kind, &last.kind)
+            && a == b
+        {
+            return ir::Expr::Int(*a);
+        }
+        let known = matches!((&first.kind, &last.kind), (h::ExprKind::Int(_), h::ExprKind::Int(_)));
+        let mut holes = Holes::default();
+        let min = self.int_arg(first, &mut holes);
+        let max = self.int_arg(last, &mut holes);
+        // the hole's own value, so `first` is not evaluated twice
+        let fallback = match &min {
+            Arg::Lit(n) => ir::Expr::Int(*n),
+            Arg::Hole(_) => holes.args[0].1.clone(),
+        };
+        let (ok, value) = self.store_result(Command::RandomValue { min, max }, holes);
+        if !known {
+            let then = vec![ir::Stmt::Assign { target: ir::VarRef::Local(value.clone()), value: fallback }];
+            self.pre.push(ir::Stmt::If { cond: ir::Expr::bin(ir::BinOp::Eq, ir::Expr::var(&ok), ir::Expr::Int(0)), then, els: Vec::new() });
+        }
+        ir::Expr::var(&value)
+    }
+
+    /// Runs a command and gives the Int locals with its success and its result.
+    fn store_result(&mut self, command: Command, holes: Holes) -> (String, String) {
+        let (ok, value) = (self.fresh("ok"), self.fresh("val"));
+        self.pre.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: None });
+        self.pre.push(ir::Stmt::Let { name: value.clone(), kind: ir::Kind::Int, init: None });
+        self.pre.push(ir::Stmt::StoreResult { success: ok.clone(), result: value.clone(), command, args: holes.args });
+        (ok, value)
+    }
+
+    /// `text[start..end]`, cut short where the text ends.
+    ///
+    /// The game's command takes a range as it is written (an index below 0 counts from the end), but
+    /// fails when the range does not fit, and also when the result is empty. So the result starts out
+    /// empty, the command is tried, and only when it fails is the range made to fit. That second
+    /// part is left out where a failure can only mean that there is nothing to take.
+    fn cut(&mut self, base: &h::Expr, start: Option<&h::Expr>, end: Option<&h::Expr>, inclusive: bool) -> ir::Expr {
+        let source = self.place_static(base);
+        let dest = self.fresh("cut");
+        self.pre.push(ir::Stmt::Let { name: dest.clone(), kind: ir::Kind::Data, init: Some(ir::Expr::Data(Nbt::String(String::new()))) });
+        let mut holes = Holes::default();
+        let from = start.map_or(Arg::Lit(0), |e| self.int_arg(e, &mut holes));
+        // `..=-1` ends at the last character, which is the same as having no end
+        let end = end.filter(|e| !(inclusive && matches!(e.kind, h::ExprKind::Int(-1))));
+        // the end as written, for the second try
+        let written = end.map(|e| match e.kind {
+            h::ExprKind::Int(n) => ir::Expr::Int(n),
+            _ => {
+                let t = self.fresh("end");
+                let v = self.expr(e);
+                self.pre.push(ir::Stmt::Let { name: t.clone(), kind: ir::Kind::Int, init: Some(v) });
+                ir::Expr::var(&t)
+            }
+        });
+        let to = written.clone().map(|w| match w {
+            ir::Expr::Int(n) => Arg::Lit(if inclusive { n.saturating_add(1) } else { n }),
+            v => {
+                let v = if inclusive { ir::Expr::bin(ir::BinOp::Add, v, ir::Expr::Int(1)) } else { v };
+                Arg::Hole(self.hole_ir(&mut holes, v))
+            }
+        });
+        let from_value = match &from {
+            Arg::Lit(n) => ir::Expr::Int(*n),
+            Arg::Hole(_) => holes.args[0].1.clone(),
+        };
+        let args = holes.args;
+        let done = match (&from, &to) {
+            (Arg::Lit(a), None) => *a >= 0,
+            (Arg::Lit(a), Some(Arg::Lit(b))) => *a >= 0 && (*b < 0 || i64::from(*b) <= i64::from(*a) + 1),
+            _ => false,
+        };
+        if done {
+            self.pre.push(ir::Stmt::Slice { dest: dest.clone(), source, start: from, end: to, success: None, args });
+            return ir::Expr::var(&dest);
+        }
+        let ok = self.fresh("ok");
+        self.pre.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: None });
+        self.pre.push(ir::Stmt::Slice { dest: dest.clone(), source: source.clone(), start: from.clone(), end: to.clone(), success: Some(ok.clone()), args });
+        let again = match (&from, &to) {
+            // the end is past the end of the text: take the rest
+            (Arg::Lit(a), Some(Arg::Lit(b))) if *a >= 0 && *b >= 0 => vec![ir::Stmt::Slice { dest: dest.clone(), source, start: from, end: None, success: None, args: Vec::new() }],
+            // fewer characters than asked for from the end: take them all
+            (Arg::Lit(_), None) => vec![ir::Stmt::Assign { target: ir::VarRef::Local(dest.clone()), value: ir::Expr::Field(source.0, source.1) }],
+            _ => self.fitted_slice(&dest, source, from_value, written, inclusive),
+        };
+        self.pre.push(ir::Stmt::If { cond: ir::Expr::bin(ir::BinOp::Eq, ir::Expr::var(&ok), ir::Expr::Int(0)), then: again, els: Vec::new() });
+        ir::Expr::var(&dest)
+    }
+
+    /// `dest = source[a..b]` with both ends moved inside the text first.
+    fn fitted_slice(&mut self, dest: &str, source: (ir::VarRef, NbtPath), from: ir::Expr, to: Option<ir::Expr>, inclusive: bool) -> Vec<ir::Stmt> {
+        use ir::{BinOp, Expr, Stmt, VarRef};
+        let (n, a, b) = (self.fresh("len"), self.fresh("from"), self.fresh("to"));
+        let set = |name: &str, value: Expr| Stmt::Assign { target: VarRef::Local(name.to_owned()), value };
+        let when = |cond: Expr, then: Vec<Stmt>| Stmt::If { cond, then, els: Vec::new() };
+        let below_zero = |name: &str| Expr::bin(BinOp::Lt, Expr::var(name), Expr::Int(0));
+        let plus = |name: &str, v: Expr| Expr::bin(BinOp::Add, Expr::var(name), v);
+        let mut out = vec![
+            Stmt::Let { name: n.clone(), kind: ir::Kind::Int, init: Some(Expr::Len(source.0.clone(), source.1.clone())) },
+            Stmt::Let { name: a.clone(), kind: ir::Kind::Int, init: Some(from) },
+            when(below_zero(&a), vec![set(&a, plus(&a, Expr::var(&n)))]),
+            when(below_zero(&a), vec![set(&a, Expr::Int(0))]),
+        ];
+        match to {
+            None => out.push(Stmt::Let { name: b.clone(), kind: ir::Kind::Int, init: Some(Expr::var(&n)) }),
+            Some(to) => {
+                out.push(Stmt::Let { name: b.clone(), kind: ir::Kind::Int, init: Some(to) });
+                out.push(when(below_zero(&b), vec![set(&b, plus(&b, Expr::var(&n)))]));
+                if inclusive {
+                    out.push(set(&b, plus(&b, Expr::Int(1))));
+                }
+                out.push(when(Expr::bin(BinOp::Gt, Expr::var(&b), Expr::var(&n)), vec![set(&b, Expr::var(&n))]));
+            }
+        }
+        let (h0, h1) = (Hole(0), Hole(1));
+        let cut = Stmt::Slice { dest: dest.to_owned(), source, start: Arg::Hole(h0), end: Some(Arg::Hole(h1)), success: None, args: vec![(h0, Expr::var(&a)), (h1, Expr::var(&b))] };
+        out.push(when(Expr::bin(BinOp::Lt, Expr::var(&a), Expr::var(&b)), vec![cut]));
+        out
+    }
+
     fn try_const(&self, e: &h::Expr) -> Option<Nbt> {
         Some(match &e.kind {
             h::ExprKind::Int(n) => Nbt::Int(*n),
@@ -1134,7 +1349,7 @@ impl<'a> Gen<'a> {
             h::ExprKind::List(items) => {
                 for it in items {
                     let v = to_data(self.expr(it), &it.ty);
-                    self.pre.push(ir::Stmt::Append { target: ir::VarRef::Local(t.clone()), path: NbtPath::new(), value: v });
+                    self.pre.push(ir::Stmt::Append { target: ir::VarRef::Local(t.clone()), path: NbtPath::new(), value: v, args: Vec::new() });
                 }
             }
             h::ExprKind::Struct { id, fields } => {
@@ -1618,7 +1833,7 @@ impl<'a> Gen<'a> {
                 }
             }
             // value-producing builtins used as statements have no effect
-            "exists" | "tag.has" => {}
+            "exists" | "tag.has" | "random" => {}
             other => {
                 let mut holes = Holes::default();
                 match self.builtin_command(other, args, span, &mut holes) {

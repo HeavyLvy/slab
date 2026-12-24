@@ -9,7 +9,7 @@
 //! The IR is untyped beyond that split; the frontend does real type checking and the lowering
 //! only verifies the scoreboard/storage class of every operation.
 
-use crate::datapack::{Clause, Command, Hole, Nbt, NbtPath, ScoreHolder, Selector};
+use crate::datapack::{Arg, Clause, Command, Hole, Nbt, NbtPath, ScoreHolder, Selector};
 use crate::diag::Span;
 
 /// Where a value lives at runtime.
@@ -137,8 +137,18 @@ pub enum Stmt {
     Assign { target: VarRef, value: Expr },
     /// `target.path = value` on a Data variable.
     SetField { target: VarRef, path: NbtPath, value: Expr },
-    /// Appends a Data value to the list at `target.path`.
-    Append { target: VarRef, path: NbtPath, value: Expr },
+    /// Appends a Data value to the list at `target.path`; `args` fill index holes in `path`.
+    Append { target: VarRef, path: NbtPath, value: Expr, args: Vec<(Hole, Expr)> },
+    /// Puts a Data value into the list at `target.path`, before the element at index `at`. An index
+    /// past the end of the list changes nothing. `args` fill the holes of `path` and `at`.
+    Insert { target: VarRef, path: NbtPath, at: Arg<i32>, value: Expr, args: Vec<(Hole, Expr)> },
+    /// Appends a copy of every element of the list at `source` to the one at `target.path`; `args`
+    /// fill index holes in `path`.
+    Extend { target: VarRef, path: NbtPath, source: (VarRef, NbtPath), args: Vec<(Hole, Expr)> },
+    /// `dest = source[start..end]` for the string at `source`; an index below 0 counts from the end.
+    /// When the range does not fit in the string, or is empty, nothing is written. `success` is an
+    /// Int local that gets whether something was. `args` fill the holes of `start` and `end`.
+    Slice { dest: String, source: (VarRef, NbtPath), start: Arg<i32>, end: Option<Arg<i32>>, success: Option<String>, args: Vec<(Hole, Expr)> },
     If { cond: Expr, then: Vec<Stmt>, els: Vec<Stmt> },
     /// Leaves the function without cleaning up (`Return` drops the function's stored locals, this
     /// keeps them): a task slice that will be continued by a scheduled call. Like `Return`, it
@@ -163,8 +173,8 @@ pub enum Stmt {
     /// Writes a score on a user objective; `op` of `None` assigns, otherwise `score op= value`
     /// (only Add, Sub, Mul, Div and Mod).
     SetScore { objective: String, holder: ScoreHolder, op: Option<BinOp>, value: Expr, args: Vec<(Hole, Expr)> },
-    /// Removes the element or field at `target.path` (`data remove`).
-    Remove { target: VarRef, path: NbtPath },
+    /// Removes the element or field at `target.path` (`data remove`); `args` fill index holes.
+    Remove { target: VarRef, path: NbtPath, args: Vec<(Hole, Expr)> },
     /// Runs `body` under `/execute` modifiers. The body is its own function, so it may run once
     /// per matching entity. It must not `Return`. `args` supply the [`Hole`]s used in `clauses`.
     Context { clauses: Vec<Clause>, args: Vec<(Hole, Expr)>, body: Vec<Stmt> },

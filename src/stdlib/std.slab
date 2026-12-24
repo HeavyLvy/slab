@@ -9,6 +9,11 @@
 #[intrinsic("print")]
 pub fn print(value: any);
 
+/// A random whole number from a range: `random(1..=6)` rolls a die, `random(0..n)` gives 0 to
+/// `n - 1`. When the range turns out to be empty at run time, you get its first number.
+#[intrinsic("random")]
+pub fn random(range: Range) -> int;
+
 /// A value that may be missing: `Some(x)` has one, `None` does not. `Option`, `Some` and `None`
 /// are in scope everywhere. The type argument cannot always be guessed: write
 /// `let x: Option<int> = None;`.

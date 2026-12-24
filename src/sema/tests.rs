@@ -480,9 +480,24 @@ fn lists_and_methods() {
     one_error(&in_fn("let xs = [1, \"a\"]; print(xs);"), "expected `int`, found `str`");
     one_error(&in_fn("let xs = [1]; print(xs[\"a\"]);"), "expected `int`, found `str`");
     one_error(&in_fn("let x = 1; print(x[0]);"), "cannot index into `int`");
-    one_error(&in_fn("let xs = [1]; xs.pop();"), "has no method `pop`");
+    ok(&in_fn("let mut xs = [1]; let a: Option<int> = xs.pop(); let b = xs.remove(0).unwrap_or(1); xs.pop(); xs.insert(0, b); xs.extend([2]); print(a.is_some());"));
+    one_error(&in_fn("let xs = [1]; xs.pop();"), "it is not mutable");
+    one_error(&in_fn("let mut xs = [1]; xs.insert(-1, 2);"), "takes an index from 0");
+    one_error(&in_fn("let mut xs = [1]; xs.extend([\"a\"]);"), "expected `int`, found `str`");
+    one_error(&in_fn("let mut xs = [1]; xs.shuffle();"), "has no method `shuffle`");
     one_error(&in_fn("let mut xs = [1]; xs.push(1, 2);"), "method `push` takes 1 argument but 2 were supplied");
     one_error(&in_fn("let xs = [1]; print(xs.len);"), "has no field `len`");
+}
+
+#[test]
+fn slices_numbers_and_random() {
+    ok(&in_fn("let s = \"hello\"; let n = 2; print(s[0..1] + s[1..] + s[..n] + s[-2..] + s[n..=n + 1]); print(s.parse_int().unwrap_or(0) + random(1..=6) + random(0..n));"));
+    one_error(&in_fn("print(\"abc\"[2..1]);"), "this range is empty");
+    one_error(&in_fn("print([1, 2][0..1]);"), "only a `str` can be cut");
+    one_error(&in_fn("print(\"abc\"[\"a\"..]);"), "expected `int`, found `str`");
+    one_error(&in_fn("print(random(6));"), "expected a range of numbers");
+    one_error(&in_fn("print(random(3..3));"), "this range is empty");
+    one_error(&in_fn("print(random(0..=2147483647));"), "this range is too large");
 }
 
 // ------------------------------------------------------- selectors and builtins

@@ -16,6 +16,7 @@
 //!
 //! [lint]
 //! naming = "warn"             # "warn" (default) or "off": warn about names that break the conventions
+//! own-storage = "warn"        # or "off": warn about a `run_command` that names the pack's own storage
 //!
 //! [test]
 //! accept-eula = false         # true: you agree to the Minecraft EULA, so `slab test` may download the server
@@ -47,6 +48,8 @@ pub struct Manifest {
     pub task_budget: Option<i32>,
     /// `[lint] naming`: warn about names that break the conventions (default on).
     pub naming: Option<bool>,
+    /// Warn about a `run_command` that names the pack's own storage (`[lint] own-storage`).
+    pub own_storage: Option<bool>,
     /// `[test] accept-eula`: agree to the Minecraft EULA so `slab test` may download the server.
     pub accept_eula: Option<bool>,
     /// `[test] timeout`: seconds one test may take (default 60).
@@ -165,6 +168,15 @@ impl Manifest {
                         "warn" => true,
                         "off" => false,
                         _ => return Err(at(format!("`naming` must be \"warn\" or \"off\", not \"{s}\""))),
+                    });
+                }
+                ("lint", "own-storage") => {
+                    want(value.clone(), "a string")?;
+                    let Value::Str(s) = value else { unreachable!() };
+                    m.own_storage = Some(match s.as_str() {
+                        "warn" => true,
+                        "off" => false,
+                        _ => return Err(at(format!("`own-storage` must be \"warn\" or \"off\", not \"{s}\""))),
                     });
                 }
                 ("", _) => return Err(at(format!("`{key}` must be inside a table such as `[project]`"))),

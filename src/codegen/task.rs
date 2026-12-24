@@ -375,7 +375,7 @@ impl Gen<'_> {
                     kind: kind_of(&elem_ty),
                     init: Some(from_data(ir::Expr::Field(ir::VarRef::Local(iter.clone()), first.clone()), &elem_ty)),
                 });
-                self.tpush(ir::Stmt::Remove { target: ir::VarRef::Local(iter), path: first });
+                self.tpush(ir::Stmt::Remove { target: ir::VarRef::Local(iter), path: first, args: Vec::new() });
                 self.t().loops.push((header, exit));
                 self.tstmts(&body.stmts);
                 self.t().loops.pop();

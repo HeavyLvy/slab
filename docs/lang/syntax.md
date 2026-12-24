@@ -111,7 +111,7 @@ cmp         := add (('==' | '!=' | '<' | '<=' | '>' | '>=') add)?   // not chain
 add         := mul (('+' | '-') mul)*
 mul         := unary (('*' | '/' | '%') unary)*
 unary       := ('-' | '!') unary | postfix
-postfix     := primary ( '(' args ')' | '.' IDENT | '[' expr ']' )*
+postfix     := primary ( '(' args ')' | '.' IDENT | '[' expr ']' )*      // a range in `[ ]` cuts a string: s[1..]
 primary     := INT | FLOAT | STRING | 'true' | 'false' | IDENT | SELECTOR | RELCOORD
              | '(' expr ')'
              | '[' [expr (',' expr)* [',']] ']'                    // list
@@ -160,6 +160,6 @@ The head of `match`, `if let` and `if` is parsed like other heads: `Name {` is n
 
 ## Open questions
 
-* `str` supports `+` and `+=` (both sides `str`; use an f-string to mix in numbers), but no `==`, indexing or slicing yet.
+* `str` supports `+` and `+=` (both sides `str`; use an f-string to mix in numbers), and slices (`s[0..1]`).
 * Floats (via `/compute`), enums, `match`, modules/imports, generics beyond `list<T>`.
 * Whether `if` becomes an expression (`let x = if c { a } else { b };`).

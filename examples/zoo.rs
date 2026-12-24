@@ -136,7 +136,7 @@ fn data() -> Function {
     f.push(d(Data::Get { target: t(), path: Some(NbtPath::new().key("n")), scale: Some(2.5) }));
     f.push(d(Data::Get { target: t(), path: Some(NbtPath::new().key("list").index(-1)), scale: None }));
     f.push(d(Data::Get { target: t(), path: Some(NbtPath::new().root_filter(Compound::new().with("n", 1))), scale: None }));
-    for (op, name) in [(ModifyOp::Append, "append"), (ModifyOp::Prepend, "prepend"), (ModifyOp::Insert(1), "insert"), (ModifyOp::Insert(-1), "insert_neg")] {
+    for (op, name) in [(ModifyOp::Append, "append"), (ModifyOp::Prepend, "prepend"), (ModifyOp::Insert(Arg::Lit(1)), "insert"), (ModifyOp::Insert(Arg::Lit(-1)), "insert_neg")] {
         let _ = name;
         f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("list"), op, source: ModifySource::Value(Nbt::Int(9)) }));
     }
@@ -144,8 +144,8 @@ fn data() -> Function {
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("obj"), op: ModifyOp::Merge, source: ModifySource::Value(Nbt::Compound(Compound::new().with("z", 1))) }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("copy"), op: ModifyOp::Set, source: ModifySource::From { source: t(), path: Some(NbtPath::new().key("list")) } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("whole"), op: ModifyOp::Set, source: ModifySource::From { source: DataTarget::Entity(Selector::s()), path: None } }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(0), end: Some(1) } }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub2"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(1), end: None } }));
+    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(Arg::Lit(0)), end: Some(Arg::Lit(1)) } }));
+    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub2"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(Arg::Lit(1)), end: None } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub3"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: None, end: None } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("ci"), op: ModifyOp::Set, source: ModifySource::ComputeInt { ctx: ComputeContext::Default, provider: Provider::constant(5) } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("cf"), op: ModifyOp::Set, source: ModifySource::ComputeFloat { ctx: ComputeContext::Default, provider: Provider::constant(2.5f32) } }));
@@ -224,6 +224,8 @@ fn misc() -> Function {
     f.push(Command::Forceload(Forceload::Query(None)));
     f.push(Command::Forceload(Forceload::Query(Some(ColumnPos::block(0, 0)))));
     f.push(Command::Forceload(Forceload::Remove(ColumnPos::block(-16, -16), Some(ColumnPos::block(15, 15)))));
+    f.push(Command::RandomValue { min: Arg::Lit(1), max: Arg::Lit(6) });
+    f.push(Command::RandomValue { min: Arg::Lit(-3), max: Arg::Lit(-1) });
     f.push(Command::RandomResetAll);
     f.push(Command::TimeSetMarker(word("noon")));
     f.push(Command::WeatherClear);
@@ -262,7 +264,7 @@ fn text() -> Function {
     f.push(t(Text::new(Content::Nbt { path: NbtPath::new().key("Pos").index(0), source: DataTarget::Entity(Selector::s()), interpret: false })));
     f.push(t(Text::new(Content::Nbt { path: NbtPath::new().key("x"), source: DataTarget::Block(Pos::here()), interpret: true })));
     f.push(t(Text::plain("click me")
-        .on_click(ClickEvent::RunCommand(Box::new(Command::Scoreboard(Scoreboard::PlayersSet { targets: Selector::s().into(), objective: word("trig"), value: 1 }))))
+        .on_click(ClickEvent::RunCommand(Box::new(Command::Scoreboard(Scoreboard::PlayersSet { targets: Selector::s().into(), objective: word("trig"), value: Arg::Lit(1) }))))
         .on_hover(HoverEvent::ShowText(Box::new(Text::plain("hover"))))
         .then(Text::plain(" more").color(NamedColor::Aqua))
         .then(Text::plain(" url").on_click(ClickEvent::OpenUrl("https://example.com".into())))

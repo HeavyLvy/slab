@@ -34,7 +34,7 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 
 Anything given on the command line wins over `Slab.toml`.
 
-Warnings are printed but do not fail the build. They include names that break the [naming conventions](style.md) (turn that off with `[lint] naming = "off"` in `Slab.toml`). They include an entry point that is estimated to run far more than the game's 65,536 commands per tick; see [Tasks](../lang/tasks.md).
+Warnings are printed but do not fail the build. They include names that break the [naming conventions](style.md) (turn that off with `[lint] naming = "off"` in `Slab.toml`). They include a `run_command` that reaches into the pack's own storage (`[lint] own-storage = "off"`). They include an entry point that is estimated to run far more than the game's 65,536 commands per tick; see [Tasks](../lang/tasks.md).
 
 ## `slab check`
 

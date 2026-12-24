@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use crate::datapack::{
-    self, BuildError, Clause, Command, Compound, Condition, Data, DataPack, DataTarget, Execute, FunctionRef, HolderName, Hole,
+    self, Arg, BuildError, Clause, Command, Compound, Condition, Data, DataPack, DataTarget, Execute, FunctionRef, HolderName, Hole,
     IntRange, ModifyOp, ModifySource, Nbt, NbtPath, NumType, Objective, PathNode, ResourceLocation, ScoreHolder, ScoreOp, Word,
     ScoreTest, Scoreboard, Selector, StoreKind, StoreTarget, TemplatePart, Text,
 };
@@ -273,7 +273,7 @@ fn collect_calls(stmts: &[Stmt], out: &mut Vec<String>) {
                     collect_calls_expr(e, out);
                 }
             }
-            Stmt::Assign { value, .. } | Stmt::SetField { value, .. } | Stmt::Append { value, .. } => collect_calls_expr(value, out),
+            Stmt::Assign { value, .. } | Stmt::SetField { value, .. } => collect_calls_expr(value, out),
             Stmt::If { cond, then, els } => {
                 collect_calls_expr(cond, out);
                 collect_calls(then, out);
@@ -299,12 +299,12 @@ fn collect_calls(stmts: &[Stmt], out: &mut Vec<String>) {
                 args.iter().for_each(|(_, e)| collect_calls_expr(e, out));
                 collect_calls(body, out);
             }
-            Stmt::MacroCommand { args, .. } | Stmt::StoreResult { args, .. } | Stmt::ReadAt { args, .. } => args.iter().for_each(|(_, e)| collect_calls_expr(e, out)),
-            Stmt::WriteAt { value, args, .. } => {
+            Stmt::MacroCommand { args, .. } | Stmt::StoreResult { args, .. } | Stmt::ReadAt { args, .. } | Stmt::Remove { args, .. } | Stmt::Extend { args, .. } | Stmt::Slice { args, .. } => args.iter().for_each(|(_, e)| collect_calls_expr(e, out)),
+            Stmt::WriteAt { value, args, .. } | Stmt::Append { value, args, .. } | Stmt::Insert { value, args, .. } => {
                 collect_calls_expr(value, out);
                 args.iter().for_each(|(_, e)| collect_calls_expr(e, out));
             }
-            Stmt::Return(None) | Stmt::Command(_) | Stmt::Remove { .. } | Stmt::LoopInfo(_) | Stmt::BlockInfo(_) | Stmt::Suspend => {}
+            Stmt::Return(None) | Stmt::Command(_) | Stmt::LoopInfo(_) | Stmt::BlockInfo(_) | Stmt::Suspend => {}
         }
     }
 }
@@ -1411,16 +1411,34 @@ impl<'a> Lower<'a> {
                 self.assign_data(&dst, &v);
                 self.release_data(&v);
             }
-            Stmt::Append { target, path, value } => {
+            Stmt::Append { target, path, value, args } => self.modify(target, path, ModifyOp::Append, value, args)?,
+            Stmt::Insert { target, path, at, value, args } => self.modify(target, path, ModifyOp::Insert(at.clone()), value, args)?,
+            Stmt::Extend { target, path, source, args } => {
                 self.expect_data_ref(target)?;
+                self.expect_data_ref(&source.0)?;
                 let dst = self.ref_loc(target)?.extend(path)?;
-                let v = self.eval_data(value)?;
-                let source = match &v {
-                    DataVal::Const(n) => ModifySource::Value(n.clone()),
-                    DataVal::Loc(l, _) => ModifySource::From { source: l.target(), path: Some(l.path.clone()) },
-                };
-                self.emit(Command::Data(Data::Modify { target: dst.target(), path: dst.path, op: ModifyOp::Append, source }));
-                self.release_data(&v);
+                let src = self.ref_loc(&source.0)?.extend(&source.1)?;
+                let source = ModifySource::From { source: src.target(), path: Some(src.path.all()) };
+                self.run_command(Command::Data(Data::Modify { target: dst.target(), path: dst.path, op: ModifyOp::Append, source }), args)?;
+            }
+            Stmt::Slice { dest, source, start, end, success, args } => {
+                self.expect_data_ref(&source.0)?;
+                let dst = self.var_loc(&self.f.name.clone(), dest)?;
+                let src = self.ref_loc(&source.0)?.extend(&source.1)?;
+                let source = ModifySource::String { source: src.target(), path: Some(src.path), start: Some(start.clone()), end: end.clone() };
+                let cmd = Command::Data(Data::Modify { target: dst.target(), path: dst.path, op: ModifyOp::Set, source });
+                match success {
+                    None => self.run_command(cmd, args)?,
+                    Some(ok) => {
+                        let ok = self.var_holder(ok)?;
+                        if args.is_empty() {
+                            let store = Command::execute().store(StoreKind::Success, StoreTarget::Score { targets: fake(&ok), objective: self.obj.clone() });
+                            self.emit(store.run(cmd));
+                        } else {
+                            self.call_macro(cmd, args, Some((&ok, None)))?;
+                        }
+                    }
+                }
             }
             Stmt::Expr(Expr::Call(name, args)) => {
                 if let CallResult::Data = self.lower_call(name, args)? {
@@ -1442,10 +1460,10 @@ impl<'a> Lower<'a> {
             Stmt::Print(e) => self.lower_print(e)?,
             Stmt::PrintParts(parts) => self.lower_print_parts(parts)?,
             Stmt::SetScore { objective, holder, op, value, args } => self.lower_set_score(objective, holder, *op, value, args)?,
-            Stmt::Remove { target, path } => {
+            Stmt::Remove { target, path, args } => {
                 self.expect_data_ref(target)?;
                 let loc = self.ref_loc(target)?.extend(path)?;
-                self.emit(Command::Data(Data::Remove { target: loc.target(), path: loc.path }));
+                self.run_command(Command::Data(Data::Remove { target: loc.target(), path: loc.path }), args)?;
             }
             Stmt::Context { clauses, args, body } => {
                 if may_return(body) {
@@ -1483,18 +1501,7 @@ impl<'a> Lower<'a> {
                 });
                 self.run_command(cmd, args)?;
             }
-            Stmt::WriteAt { target, path, value, args } => {
-                self.expect_data_ref(target)?;
-                let dst = self.ref_loc(target)?.extend(path)?;
-                let v = self.eval_data(value)?;
-                let source = match &v {
-                    DataVal::Const(n) => ModifySource::Value(n.clone()),
-                    DataVal::Loc(l, _) => ModifySource::From { source: l.target(), path: Some(l.path.clone()) },
-                };
-                let cmd = Command::Data(Data::Modify { target: dst.target(), path: dst.path, op: ModifyOp::Set, source });
-                self.run_command(cmd, args)?;
-                self.release_data(&v);
-            }
+            Stmt::WriteAt { target, path, value, args } => self.modify(target, path, ModifyOp::Set, value, args)?,
             Stmt::Command(c) => self.emit(c.clone()),
             Stmt::Return(value) => self.lower_return(value.as_ref())?,
             Stmt::If { cond, then, els } => self.lower_if(cond, then, els)?,
@@ -1503,6 +1510,20 @@ impl<'a> Lower<'a> {
             Stmt::Suspend => self.emit(Command::return_value(1)),
             Stmt::While { cond, body } => self.lower_while(cond, body)?,
         }
+        Ok(())
+    }
+
+    /// `data modify <target.path> <op> ..` with a Data value.
+    fn modify(&mut self, target: &VarRef, path: &NbtPath, op: ModifyOp, value: &Expr, args: &[(Hole, Expr)]) -> R<()> {
+        self.expect_data_ref(target)?;
+        let dst = self.ref_loc(target)?.extend(path)?;
+        let v = self.eval_data(value)?;
+        let source = match &v {
+            DataVal::Const(n) => ModifySource::Value(n.clone()),
+            DataVal::Loc(l, _) => ModifySource::From { source: l.target(), path: Some(l.path.clone()) },
+        };
+        self.run_command(Command::Data(Data::Modify { target: dst.target(), path: dst.path, op, source }), args)?;
+        self.release_data(&v);
         Ok(())
     }
 
@@ -1610,7 +1631,7 @@ impl<'a> Lower<'a> {
             other => Err(LowerError { message: format!("`{other:?}` is not a score assignment operator") }),
         };
         let cmd = match (op, &v) {
-            (None, IntVal::Const(c)) => Command::Scoreboard(Scoreboard::PlayersSet { targets: holder.clone(), objective: obj, value: *c }),
+            (None, IntVal::Const(c)) => Command::Scoreboard(Scoreboard::PlayersSet { targets: holder.clone(), objective: obj, value: Arg::Lit(*c) }),
             (None, IntVal::Holder(h, _)) => Command::score_op(holder.clone(), obj, ScoreOp::Set, fake(h), my_obj),
             (Some(BinOp::Add), IntVal::Const(c)) if *c != i32::MIN => Command::score_add(holder.clone(), obj, *c),
             (Some(BinOp::Sub), IntVal::Const(c)) if *c != i32::MIN => Command::score_add(holder.clone(), obj, -*c),

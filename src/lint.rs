@@ -3,6 +3,9 @@
 //! `SCREAMING_SNAKE_CASE` for `const`s). `Slab.toml` can turn it off: `[lint] naming = "off"`.
 //!
 //! The library (`std`, `game`) is not checked, and a leading `_` (an unused name) is ignored.
+//!
+//! Also a warning for a `run_command` that reaches into the storage where slab keeps the pack's
+//! variables (`[lint] own-storage = "off"` turns it off).
 
 use crate::diag::Diagnostic;
 use crate::syntax::ast::*;
@@ -81,11 +84,24 @@ impl Style {
 struct Lint {
     file: usize,
     out: Vec<Diagnostic>,
+    /// Check the names.
+    naming: bool,
+    /// The pack's namespace: check that `run_command` leaves its storage alone.
+    own_storage: Option<String>,
+}
+
+/// Whether the text of a command names one of the storages slab keeps variables in.
+fn names_own_storage(text: &str, namespace: &str) -> bool {
+    ["globals", "vars"].iter().any(|s| {
+        let id = format!("{namespace}:{s}");
+        let part_of_id = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | ':');
+        text.match_indices(&id).any(|(at, _)| !text[..at].ends_with(part_of_id) && !text[at + id.len()..].starts_with(part_of_id))
+    })
 }
 
 impl Lint {
     fn name(&mut self, what: &str, id: &Ident, style: Style) {
-        if style.accepts(&id.name) {
+        if !self.naming || style.accepts(&id.name) {
             return;
         }
         let better = style.convert(&id.name);
@@ -244,6 +260,28 @@ impl Lint {
                 }
             }
             ExprKind::Call { callee, args } => {
+                let is_run_command = match &callee.kind {
+                    ExprKind::Ident(n) => n == "run_command",
+                    ExprKind::Path { name, .. } => name.name == "run_command",
+                    _ => false,
+                };
+                if is_run_command
+                    && let Some(ns) = &self.own_storage
+                    && let Some(arg) = args.first()
+                {
+                    let found = match &arg.kind {
+                        ExprKind::Str(s) => names_own_storage(s, ns),
+                        ExprKind::Format(parts) => parts.iter().any(|p| matches!(p, FormatPart::Lit(s) if names_own_storage(s, ns))),
+                        _ => false,
+                    };
+                    if found {
+                        self.out.push(
+                            Diagnostic::warning("this command reaches into the storage where slab keeps your variables", arg.span)
+                                .hint("use the variable itself: slab cannot check this text, and renaming the variable breaks it (`[lint] own-storage = \"off\"` hides this)")
+                                .in_file(self.file),
+                        );
+                    }
+                }
                 self.expr(callee);
                 args.iter().for_each(|a| self.expr(a));
             }
@@ -257,6 +295,7 @@ impl Lint {
                 self.expr(base);
                 self.expr(index);
             }
+            ExprKind::Range { start, end, .. } => start.iter().chain(end).for_each(|e| self.expr(e)),
             ExprKind::List(items) => items.iter().for_each(|i| self.expr(i)),
             ExprKind::Compound(fields) | ExprKind::StructLit { fields, .. } => fields.iter().for_each(|f| self.expr(&f.value)),
             ExprKind::Format(parts) => {
@@ -271,9 +310,17 @@ impl Lint {
     }
 }
 
-/// The naming warnings of one module of the project (not of the library).
-pub fn naming(program: &Program, file: usize) -> Vec<Diagnostic> {
-    let mut lint = Lint { file, out: Vec::new() };
+/// What to warn about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rules {
+    pub naming: bool,
+    /// The pack's namespace, to warn about a `run_command` on its own storage.
+    pub own_storage: Option<String>,
+}
+
+/// The warnings of one module of the project (not of the library).
+pub fn warnings(program: &Program, file: usize, rules: &Rules) -> Vec<Diagnostic> {
+    let mut lint = Lint { file, out: Vec::new(), naming: rules.naming, own_storage: rules.own_storage.clone() };
     lint.program(program);
     lint.out.sort_by_key(|d| d.span.start);
     lint.out
@@ -283,6 +330,10 @@ pub fn naming(program: &Program, file: usize) -> Vec<Diagnostic> {
 mod tests {
     use super::*;
     use crate::syntax::parse;
+
+    fn naming(program: &Program, file: usize) -> Vec<Diagnostic> {
+        super::warnings(program, file, &Rules { naming: true, own_storage: None })
+    }
 
     fn warnings(src: &str) -> Vec<String> {
         naming(&parse(src).unwrap(), 0).into_iter().map(|d| format!("{} -> {}", d.message, d.hint.unwrap_or_default())).collect()
@@ -300,6 +351,16 @@ mod tests {
         assert!(Style::Snake.accepts("_x") && Style::Snake.accepts("x1_y") && !Style::Snake.accepts("xY"));
         assert!(Style::Pascal.accepts("Point") && Style::Pascal.accepts("HTTPServer") && !Style::Pascal.accepts("point") && !Style::Pascal.accepts("My_Type"));
         assert!(Style::Screaming.accepts("MAX_1") && !Style::Screaming.accepts("Max"));
+    }
+
+    #[test]
+    fn commands_on_our_own_storage() {
+        let rules = Rules { naming: false, own_storage: Some("pack".to_owned()) };
+        let count = |body: &str| super::warnings(&parse(&format!("fn badName() {{ {body} }}")).unwrap(), 0, &rules).len();
+        assert_eq!(count(r#"run_command("data remove storage pack:globals xs[-1]");"#), 1);
+        assert_eq!(count(r#"let r = game::run_command(f"data get storage pack:vars f.v_{n}").is_ok();"#), 1);
+        assert_eq!(count(r#"if x[run_command("data get storage pack:globals a").unwrap_or(0)..] == "" {}"#), 1);
+        assert_eq!(count(r#"run_command("data get storage other:globals xs"); run_command("data get storage pack:mine xs"); run_command("data get storage my_pack:globals xs"); print("pack:globals");"#), 0);
     }
 
     #[test]

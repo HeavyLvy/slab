@@ -517,7 +517,7 @@ pub enum Scoreboard {
     ObjectivesModify { objective: Objective, change: ObjectiveModify },
     /// `objective: None` clears the slot.
     ObjectivesSetDisplay { slot: DisplaySlot, objective: Option<Objective> },
-    PlayersSet { targets: ScoreHolder, objective: Objective, value: i32 },
+    PlayersSet { targets: ScoreHolder, objective: Objective, value: Arg<i32> },
     /// `value` must be >= 0 (use `PlayersRemove` to subtract).
     PlayersAdd { targets: ScoreHolder, objective: Objective, value: i32 },
     /// `value` must be >= 0.
@@ -639,7 +639,8 @@ pub enum ModifyOp {
     Prepend,
     Set,
     Merge,
-    Insert(i32),
+    /// Before the element at this index; a negative one counts from the end (-1: after the last).
+    Insert(Arg<i32>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -652,7 +653,7 @@ pub enum TemplatePart {
 pub enum ModifySource {
     From { source: DataTarget, path: Option<NbtPath> },
     /// Substring of a string (or number) tag; `end` requires `start`, `start` requires `path`.
-    String { source: DataTarget, path: Option<NbtPath>, start: Option<i32>, end: Option<i32> },
+    String { source: DataTarget, path: Option<NbtPath>, start: Option<Arg<i32>>, end: Option<Arg<i32>> },
     Value(super::nbt::Nbt),
     /// `value "text $(h0) text"`: a string built at run time from literal text and holes (string
     /// concatenation). Hole values are substituted as-is inside the quotes, so a value that
@@ -1155,6 +1156,9 @@ pub enum Command {
     Forceload(Forceload),
     /// `tick freeze|unfreeze|sprint <n>`: the console's way to control time (a function may not use `/tick`).
     Tick(Tick),
+    /// `random value <min>..<max>`: a number from the range, both ends included; its result is the
+    /// number drawn. The game needs `min < max` and at most 2147483647 values.
+    RandomValue { min: Arg<i32>, max: Arg<i32> },
     /// `random reset *`: every named random sequence starts over.
     RandomResetAll,
     /// `time set <marker>` for the marker of the clock: `noon`, `day`, `night`, `midnight`.
@@ -1222,7 +1226,7 @@ impl Command {
     }
 
     pub fn score_set(targets: impl Into<ScoreHolder>, objective: Objective, value: i32) -> Command {
-        Command::Scoreboard(Scoreboard::PlayersSet { targets: targets.into(), objective, value })
+        Command::Scoreboard(Scoreboard::PlayersSet { targets: targets.into(), objective, value: Arg::Lit(value) })
     }
 
     /// Adds a signed amount, choosing `add` or `remove` as needed. `i32::MIN` isn't
@@ -1458,6 +1462,13 @@ impl Check for Command {
                 block.check()
             }
             Command::Forceload(fl) => fl.check(),
+            Command::RandomValue { min: Arg::Lit(min), max: Arg::Lit(max) } => {
+                if min >= max || i64::from(*max) - i64::from(*min) >= i64::from(i32::MAX) {
+                    bail!("`random value` needs a range of 2 to 2147483647 numbers, got {min}..{max}");
+                }
+                Ok(())
+            }
+            Command::RandomValue { .. } => Ok(()),
             Command::Stop | Command::RandomResetAll | Command::WeatherClear | Command::Tick(_) | Command::TimeSetMarker(_) => Ok(()),
             Command::Gamerule { .. } => Ok(()),
             Command::Effect(e) => e.check(),
@@ -1575,6 +1586,7 @@ impl fmt::Display for Command {
             Command::Tick(Tick::Freeze) => f.write_str("tick freeze"),
             Command::Tick(Tick::Unfreeze) => f.write_str("tick unfreeze"),
             Command::Tick(Tick::Sprint(n)) => write!(f, "tick sprint {n}"),
+            Command::RandomValue { min, max } => write!(f, "random value {min}..{max}"),
             Command::RandomResetAll => f.write_str("random reset *"),
             Command::TimeSetMarker(m) => write!(f, "time set {m}"),
             Command::WeatherClear => f.write_str("weather clear"),
@@ -1682,7 +1694,7 @@ mod tests {
         let from = Command::Data(Data::Modify {
             target: t.clone(),
             path: NbtPath::new().key("a"),
-            op: ModifyOp::Insert(0),
+            op: ModifyOp::Insert(Arg::Lit(0)),
             source: ModifySource::From { source: DataTarget::Entity(Selector::s()), path: Some(NbtPath::new().key("Pos").index(1)) },
         });
         assert_eq!(from.to_string(), "data modify storage ns:vars a insert 0 from entity @s Pos[1]");

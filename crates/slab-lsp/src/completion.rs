@@ -204,9 +204,16 @@ fn member_items(ws: &Workspace, uri: &str, module: usize, offset: usize) -> Opti
         Ty::List(t) => {
             let elem = display(t);
             out.push(method("push", "", &[&elem]));
+            out.push(method("pop", &format!(" -> Option<{elem}>"), &[]));
+            out.push(method("remove", &format!(" -> Option<{elem}>"), &["int"]));
+            out.push(method("insert", "", &["int", &elem]));
+            out.push(method("extend", "", &[&display(ty)]));
             out.push(method("len", " -> int", &[]));
         }
-        Ty::Str => out.push(method("len", " -> int", &[])),
+        Ty::Str => {
+            out.push(method("len", " -> int", &[]));
+            out.push(method("parse_int", " -> Option<int>", &[]));
+        }
         Ty::Enum(..) => {}
         Ty::Entity => {}
         _ => return None,
