@@ -19,6 +19,7 @@
   - [The standard library](lang/stdlib.md)
   - [Several Minecraft versions](lang/versions.md)
   - [Ids are checked](lang/ids.md)
+  - [Commands in slab](lang/commands.md)
 
 # Reference
 

@@ -1,6 +1,6 @@
 //! Source text -> tokens. See docs/lang/syntax.md, "Lexical structure".
 
-use super::token::{FPart, Kw, RelKind, Tok, Token};
+use super::token::{CPart, FPart, Kw, RelKind, Tok, Token};
 use crate::diag::{Diagnostic, Span};
 
 type R<T> = Result<T, Diagnostic>;
@@ -42,7 +42,8 @@ pub fn lex_tolerant(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             out.push(Token { tok: Tok::Eof, span: Span::new(start, start) });
             return (out, errors);
         };
-        match l.token(c) {
+        let read = if c == '/' && l.peek_n(1).is_some_and(|c| c.is_ascii_lowercase()) && command_can_start(&out) { l.command(start) } else { l.token(c) };
+        match read {
             Ok(tok) => out.push(Token { tok, span: Span::new(start, l.pos) }),
             Err(d) => {
                 errors.push(d);
@@ -52,6 +53,30 @@ pub fn lex_tolerant(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                 out.push(Token { tok: Tok::Error, span: Span::new(start, l.pos) });
             }
         }
+    }
+}
+
+/// Whether a `/` after these tokens starts a command. Everywhere else it divides: a division needs
+/// a value in front of it, and none of these ends one.
+fn command_can_start(before: &[Token]) -> bool {
+    match before.last().map(|t| &t.tok) {
+        None | Some(Tok::Semi | Tok::LBrace | Tok::RBrace | Tok::Eq | Tok::Kw(Kw::Return)) => true,
+        // `#[minecraft(">=26.4")] /effect ..`, but not `xs[0] /n`
+        Some(Tok::RBracket) => {
+            let mut depth = 0;
+            for (i, t) in before.iter().enumerate().rev() {
+                match t.tok {
+                    Tok::RBracket => depth += 1,
+                    Tok::LBracket => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    return i > 0 && before[i - 1].tok == Tok::Hash;
+                }
+            }
+            false
+        }
+        _ => false,
     }
 }
 
@@ -311,6 +336,97 @@ impl Lexer<'_> {
         Ok(())
     }
 
+    /// `/give @a stone $(count)`, up to the `;` (which stays). A `;` in quotes or brackets is part of
+    /// the command, and so is a line break in brackets.
+    fn command(&mut self, start: usize) -> R<Tok> {
+        self.bump();
+        let from = self.pos;
+        // text such as `it's :(` has quotes and brackets that mean nothing
+        let Some(end) = self.command_end(from, true).or_else(|| self.command_end(from, false)) else {
+            while self.peek().is_some_and(|c| c != '\n') {
+                self.bump();
+            }
+            return Err(Diagnostic::new("a command ends with `;`", Span::new(start, self.pos)));
+        };
+        let mut parts = Vec::new();
+        let (mut text, mut text_start) = (String::new(), from);
+        while self.pos < end {
+            if self.src[self.pos..].starts_with("$(") {
+                let inner = self.pos + 2;
+                let Some(close) = self.value_end(inner) else { return self.err("this `$(` has no `)`", self.pos) };
+                if !text.is_empty() {
+                    parts.push(CPart::Text { text: std::mem::take(&mut text), start: text_start });
+                }
+                parts.push(CPart::Value { src: self.src[inner..close].to_owned(), start: inner });
+                self.pos = close + 1;
+                text_start = self.pos;
+            } else if let Some(c) = self.bump() {
+                text.push(if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c });
+            }
+        }
+        if !text.is_empty() {
+            parts.push(CPart::Text { text, start: text_start });
+        }
+        Ok(Tok::Command(parts))
+    }
+
+    /// Where the `;` is that ends the command. `None` when quotes or brackets do not fit together
+    /// (with `structured`), or the line ends first.
+    fn command_end(&self, from: usize, structured: bool) -> Option<usize> {
+        let (mut depth, mut quote, mut before) = (0, None, ' ');
+        let mut chars = self.src[from..].char_indices();
+        while let Some((i, c)) = chars.next() {
+            let at = from + i;
+            if self.src[at..].starts_with("$(") {
+                let close = self.value_end(at + 2)?;
+                while chars.next()?.0 + from < close {}
+                before = ')';
+                continue;
+            }
+            match c {
+                '\n' if depth == 0 || quote.is_some() => return None,
+                ';' if depth == 0 && quote.is_none() => return Some(at),
+                _ if !structured => {}
+                '\\' if quote.is_some() => {
+                    chars.next()?;
+                }
+                c if quote == Some(c) => quote = None,
+                _ if quote.is_some() => {}
+                // the one in `it's` is a letter
+                '"' | '\'' if !before.is_alphanumeric() => quote = Some(c),
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' if depth == 0 => return None,
+                '}' | ']' | ')' => depth -= 1,
+                _ => {}
+            }
+            before = c;
+        }
+        None
+    }
+
+    /// Where the `)` is that closes the `$(` before `from`.
+    fn value_end(&self, from: usize) -> Option<usize> {
+        let (mut depth, mut quoted) = (1, false);
+        let mut chars = self.src[from..].char_indices();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '\n' => return None,
+                '\\' if quoted => {
+                    chars.next()?;
+                }
+                '"' => quoted = !quoted,
+                _ if quoted => {}
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            if depth == 0 {
+                return Some(from + i);
+            }
+        }
+        None
+    }
+
     /// `f"..."` after the opening quote: literal text with `{expression}` holes (`{{` and `}}`
     /// write a brace). Strings inside a hole are skipped over, so `f"{name == \"x\"}"` works.
     fn fstring(&mut self, start: usize) -> R<Tok> {
@@ -554,5 +670,29 @@ mod tests {
     fn spans() {
         let t = lex("ab  cd").unwrap();
         assert_eq!(t[1].span, Span::new(4, 6));
+    }
+
+    /// The pieces of the commands in some code: `[text]` and `$(value)`.
+    fn commands(src: &str) -> Vec<String> {
+        let show = |parts: Vec<CPart>| parts.into_iter().map(|p| match p { CPart::Text { text, start } => { assert_eq!(src[start..].chars().next(), text.chars().next()); format!("[{text}]") } CPart::Value { src, .. } => format!("$({src})") }).collect::<String>();
+        lex(src).unwrap_or_else(|e| panic!("{}: {src}", e.message)).into_iter().filter_map(|t| if let Tok::Command(p) = t.tok { Some(show(p)) } else { None }).collect()
+    }
+
+    #[test]
+    fn commands_start_where_a_division_cannot() {
+        assert_eq!(commands("/say hi; /kill @e;"), ["[say hi]", "[kill @e]"]);
+        assert_eq!(commands("{ /say a; } /say b; let x = /list; return /list;"), ["[say a]", "[say b]", "[list]", "[list]"]);
+        assert_eq!(commands("#[minecraft(\">=26.4\")] /say a;"), ["[say a]"]);
+        assert_eq!(commands("let y = a /b; let z = (a) /b; let w = xs[0] /b; x /= a; f(1 /n); // /say no\n"), [""; 0]);
+    }
+
+    #[test]
+    fn commands_end_at_their_semicolon() {
+        assert_eq!(commands("/data merge entity @s {a:\"x;y\",b:[I;1,2]};"), ["[data merge entity @s {a:\"x;y\",b:[I;1,2]}]"]);
+        assert_eq!(commands("/say it's fine :) (really;"), ["[say it's fine :) (really]"]);
+        assert_eq!(commands("/give @a stone $(n + f(\")\")) ;"), ["[give @a stone ]$(n + f(\")\"))[ ]"]);
+        assert_eq!(commands("/data merge entity @s {\n  a: 1\n};"), ["[data merge entity @s {   a: 1 }]"]);
+        assert_eq!(lex("/say hi\n").unwrap_err().message, "a command ends with `;`");
+        assert_eq!(lex("/give @a stone $(n;").unwrap_err().message, "a command ends with `;`");
     }
 }

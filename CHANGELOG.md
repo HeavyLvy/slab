@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **Commands as in Minecraft**: `/give @a minecraft:diamond $(count);` is a statement, and `let hit = /damage @s 4;` gives its `Result`. Every word, argument, id, number and block state is checked for each version of the project. `commands = ["somemod"]` in `Slab.toml` allows a command of a mod.
+- **The text of `run_command` is checked** the same way, as far as it is known. A command with a mistake used to stop its whole function from loading.
 - **`command::parse(text)`** asks the game whether text is a command, without running it, and gives a `Command` for `run_command`. It works for text a player typed and for commands of mods.
 - **`run_command` has to know which command it runs.** The text can come from anywhere in the program, but text that is only known while the game runs has to go through `command::parse` first.
 - Fixed: `run_command` on an `execute` that ran for nobody, or on a function that returns nothing, could say `Ok`, with the result of an earlier command. It is `Err(())` now.

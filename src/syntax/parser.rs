@@ -2,7 +2,7 @@
 
 use super::ast::*;
 use super::lexer::{lex, lex_tolerant};
-use super::token::{FPart, Kw, Tok, Token};
+use super::token::{CPart, FPart, Kw, Tok, Token};
 use crate::diag::{Diagnostic, Span};
 
 type R<T> = Result<T, Diagnostic>;
@@ -1173,6 +1173,20 @@ impl Parser {
                 }
                 ExprKind::Format(out)
             }
+            Tok::Command(parts) => {
+                self.next();
+                let mut out = Vec::new();
+                for p in parts {
+                    out.push(match p {
+                        CPart::Text { text, start } => CommandPart::Text(text.clone(), Span::new(start, start + text.len())),
+                        CPart::Value { src, start } => CommandPart::Value(parse_embedded(&src, start as u32).map_err(|mut d| {
+                            d.message = d.message.replace("empty `{}` in an f-string", "empty `$()` in a command").replace("the closing `}`", "the closing `)`");
+                            d
+                        })?),
+                    });
+                }
+                ExprKind::Command(out)
+            }
             Tok::Kw(Kw::Match) => return self.match_expr(),
             Tok::Kw(Kw::True) => {
                 self.next();
@@ -1558,6 +1572,7 @@ mod tests {
             ExprKind::Error => "<error>".to_owned(),
             ExprKind::List(v) => format!("[{}]", v.iter().map(sx).collect::<Vec<_>>().join(" ")),
             ExprKind::Compound(f) => format!("{{{}}}", f.iter().map(|f| format!("{}:{}", f.name, sx(&f.value))).collect::<Vec<_>>().join(" ")),
+            ExprKind::Command(parts) => format!("(/ {})", parts.iter().map(|p| match p { CommandPart::Text(t, _) => format!("{t:?}"), CommandPart::Value(e) => sx(e) }).collect::<Vec<_>>().join(" ")),
             ExprKind::Format(parts) => format!(
                 "(fmt {})",
                 parts

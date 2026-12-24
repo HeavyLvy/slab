@@ -4,6 +4,7 @@
 //! typed values in [`datapack`] and lets that module render, validate and write them.
 
 pub mod codegen;
+pub mod command_text;
 pub mod commands;
 pub mod compile;
 pub mod cost;

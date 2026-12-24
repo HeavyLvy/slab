@@ -2706,6 +2706,49 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `/give @a stone $(count)`: the builtin `/` with the pieces as its arguments, text and values
+    /// in turn. `commands.rs` reads the command.
+    fn command(&mut self, parts: &'a [ast::CommandPart], span: Span) -> Expr {
+        let mut args = Vec::new();
+        for p in parts {
+            args.push(match p {
+                ast::CommandPart::Text(text, at) => Expr { kind: ExprKind::Str(text.clone()), ty: Ty::Str, span: *at },
+                ast::CommandPart::Value(e) => self.command_value(e),
+            });
+        }
+        let ty = match self.prelude_types.get("Result") {
+            Some(Ty::Enum(id, _)) => Ty::Enum(*id, vec![Ty::Int, Ty::Unit]),
+            _ => Ty::Error,
+        };
+        Expr { kind: ExprKind::Builtin { name: crate::commands::SLASH, args }, ty, span }
+    }
+
+    /// A value in a command: text, a number, an entity (its selector) or a whole `Command`.
+    fn command_value(&mut self, e: &'a ast::Expr) -> Expr {
+        let h = self.expr(e, None);
+        let span = h.span;
+        match &h.ty {
+            Ty::Str | Ty::Error => h,
+            Ty::Int => match h.kind {
+                ExprKind::Int(n) => Expr { kind: ExprKind::Str(n.to_string()), ty: Ty::Str, span },
+                _ => h,
+            },
+            Ty::Entity => Expr { kind: ExprKind::Method { kind: MethodKind::Intrinsic("entity.selector"), recv: Box::new(h), args: Vec::new() }, ty: Ty::Str, span },
+            Ty::Struct(id) if self.is_command(*id) => Expr { kind: ExprKind::Field { base: Box::new(h), index: 0, name: crate::commands::PARSED_TEXT.to_owned() }, ty: Ty::Str, span },
+            other => {
+                let hint = match other {
+                    Ty::Bool => "a command wants `true` or `false`: use a `str`, or an `if` with two commands",
+                    Ty::Selector => "write the selector as it is, without `$( )`",
+                    Ty::Struct(id) if matches!(self.structs[id.0].name.as_str(), "NearDouble" | "FarDouble") => "use its text: `$(x.text())`",
+                    _ => "a value in a command is an `int`, a `str`, an `Entity` or a `Command`",
+                };
+                let msg = format!("a `{}` cannot be put into a command", self.tn(other));
+                self.error_hint(span, msg, hint);
+                Expr::error(span)
+            }
+        }
+    }
+
     fn coord_operand(&mut self, e: &'a ast::Expr) -> Expr {
         let h = self.expr(e, Some(&Ty::Int));
         if !matches!(h.ty, Ty::Int | Ty::Coord | Ty::Error) {
@@ -2867,6 +2910,7 @@ impl<'a> Checker<'a> {
             K::Unit => mk(ExprKind::Unit, Ty::Unit),
             // already reported by the parser
             K::Error => Expr::error(span),
+            K::Command(parts) => self.command(parts, span),
             K::Ident(name) => self.ident(name, span, expected),
             K::List(items) => self.list_lit(items, expected, span),
             K::Compound(fields) => match expected {

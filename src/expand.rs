@@ -563,6 +563,13 @@ pub(crate) fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &mut Expr) {
                 }
             }
         }
+        ExprKind::Command(parts) => {
+            for p in parts {
+                if let CommandPart::Value(x) = p {
+                    v.expr(x);
+                }
+            }
+        }
         ExprKind::List(items) => items.iter_mut().for_each(|x| v.expr(x)),
         ExprKind::Compound(fields) | ExprKind::StructLit { fields, .. } => fields.iter_mut().for_each(|f| v.expr(&mut f.value)),
         ExprKind::Selector(lit) => {

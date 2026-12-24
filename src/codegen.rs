@@ -17,7 +17,8 @@ mod task;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::datapack::{self, Anchor, Arg, Axes, Clause, Command, Compound, Coord, Effect, HolderName, Hole, Nbt, NbtPath, Num, Objective, Pos, ResourceLocation, Rotation, ScoreHolder, Scoreboard, Selector, TagAction, Word};
+use crate::commands;
+use crate::datapack::{self, Anchor, Arg, Axes, Clause, Command, Compound, Coord, Effect, HolderName, Hole, MacroCommand, Nbt, NbtPath, Num, Objective, Pos, ResourceLocation, Rotation, ScoreHolder, Scoreboard, Selector, TagAction, Word};
 use crate::diag::{Diagnostic, SourceMap, Span};
 use crate::ir;
 use crate::sema::hir as h;
@@ -988,13 +989,13 @@ impl<'a> Gen<'a> {
                     }
                 }
                 // `Result<int, ()>`: Ok(the command's result) when it succeeded, else Err(())
-                "run_command" => {
+                "run_command" | commands::SLASH => {
                     let mut holes = Holes::default();
                     let Some(command) = self.builtin_command(name, args, e.span, &mut holes) else { return ir::Expr::Int(0) };
                     let (ok, value, out) = (self.fresh("ok"), self.fresh("val"), self.fresh("res"));
                     // these write no result at all when they run nothing, or a function that returns
                     // nothing: that is a failure, not what an earlier command left behind
-                    let silent = crate::commands::first_word(&args[0]).is_none_or(|w| matches!(w, "execute" | "function" | "return"));
+                    let silent = args.first().and_then(commands::first_word).is_none_or(|w| matches!(w, "execute" | "function" | "return"));
                     self.pre.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: silent.then_some(ir::Expr::Int(0)) });
                     self.pre.push(ir::Stmt::Let { name: value.clone(), kind: ir::Kind::Int, init: None });
                     self.pre.push(ir::Stmt::StoreResult { success: ok.clone(), result: value.clone(), command, args: holes.args });
@@ -1890,7 +1891,8 @@ impl<'a> Gen<'a> {
                         let ok = self.fresh("cmd_ok");
                         let flag = self.strict_flag.clone().expect("checked above");
                         out.push(ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Bool, init: Some(ir::Expr::CommandSuccess { command: Box::new(cmd), args: holes.args }) });
-                        let message = format!("[slab-test] FAIL a command failed at {}: {other}", self.location(span));
+                        let what = if other == commands::SLASH { format!("/{}", args.first().and_then(commands::first_word).unwrap_or_default()) } else { other.to_owned() };
+                        let message = format!("[slab-test] FAIL a command failed at {}: {what}", self.location(span));
                         let failed = ir::Expr::bin(ir::BinOp::And, ir::Expr::bin(ir::BinOp::Eq, ir::Expr::Global(flag), ir::Expr::Int(1)), ir::Expr::logical_not(ir::Expr::var(&ok)));
                         out.push(ir::Stmt::If { cond: failed, then: vec![ir::Stmt::Command(Command::say(message))], els: Vec::new() });
                     }
@@ -1980,6 +1982,28 @@ impl<'a> Gen<'a> {
         };
         Some(match name {
             "run_command" => Command::Run(self.str_arg(&args[0], holes, |s| Ok(s.to_owned()))?),
+            // `/give @a stone $(n)`: the command itself is the macro line, with a hole for each value
+            commands::SLASH => {
+                let mut line = MacroCommand::new();
+                let mut text = String::new();
+                for a in args {
+                    if let Some(s) = const_str(a) {
+                        text.push_str(&s);
+                        continue;
+                    }
+                    let v = self.expr(a);
+                    let hole = if a.ty == Ty::Int { self.hole_ir(holes, v) } else { self.hole_str(holes, v) };
+                    if !text.is_empty() {
+                        line = line.text(std::mem::take(&mut text));
+                    }
+                    line = line.var(hole.key());
+                }
+                if holes.args.is_empty() {
+                    Command::Run(datapack::Arg::Lit(text.trim_end().to_owned()))
+                } else {
+                    Command::Macro(if text.is_empty() { line } else { line.text(text) })
+                }
+            }
             "kill" => Command::Kill(Some(self.target(&args[0], holes)?)),
             "tag.add" | "tag.remove" => {
                 let sel = self.target(&args[0], holes)?;

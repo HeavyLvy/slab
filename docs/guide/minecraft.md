@@ -134,7 +134,46 @@ fn anything_else() {
 }
 ```
 
-`run_command` is the escape hatch for anything slab has no function for yet. Its text may have values in it (`run_command(f"say {name}")`), and it can come from a variable, a parameter or a list. slab has to be able to see which command it is, though: the first word has to be written somewhere in your code.
+### Commands as in Minecraft
+
+Any command can be written directly, with `/` in front and `;` at the end:
+
+```slab
+import game::*;
+
+#[load]
+fn boot() {
+    let count = 3;
+    let pig = summon("minecraft:pig", 0, 100, 0);
+    /give @a minecraft:diamond_sword[damage=5] $(count);
+    /execute as @a at @s run particle minecraft:flame ~ ~1 ~;
+    /data merge entity $(pig) {
+        NoAI: 1b,
+        Tags: ["shop", "number_$(count)"]
+    };
+    let hit = /damage @r 4 minecraft:freeze;     // Result<int, ()>
+    if hit.is_err() { say("nobody was hurt"); }
+}
+```
+
+* `$( )` puts a value into the command: an `int`, a `str`, an `Entity` (its selector) or a whole `Command`. A `str` stands for one argument or a part of one.
+* As a value, a command is a `Result<int, ()>`: its result, or `Err(())` when it failed or did nothing.
+* A command is one line, except inside `{ }` and `[ ]`.
+* The command is checked for every version in `Slab.toml`: its words, arguments, ids, block states and numbers. A mistake is an error where you wrote it:
+
+```text
+error: there is no item `minecraft:dimond` in Minecraft
+  |
+7 |     /give @a minecraft:dimond;
+  |              ^^^^^^^^^^^^^^^^
+  = hint: did you mean `minecraft:diamond`?
+```
+
+A command of a mod has to be named in `Slab.toml`, and what follows its name is not checked: `commands = ["somemod"]`.
+
+### Commands as text
+
+`run_command` is for commands whose text you put together yourself. Its text may have values in it (`run_command(f"say {name}")`), and it can come from a variable, a parameter or a list. slab has to be able to see which command it is, though: the first word has to be written somewhere in your code. The text is checked like a `/command`, as far as it is known.
 
 ### Commands somebody typed
 

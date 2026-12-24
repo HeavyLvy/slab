@@ -1,4 +1,4 @@
-// Commands as text: `run_command`, and `command::parse` for text that is made in game.
+// Commands: written as in Minecraft (`/give ..`), as text for `run_command`, and made in game.
 import game::*;
 import testing::*;
 
@@ -67,4 +67,60 @@ fn a_command_without_a_result_is_an_error() {
     assert(works("scoreboard players set #typed tested 3"), "this one has a result");
     assert(!works("execute as @e[tag=nobody] run say never"), "it ran for nobody");
     assert(!works_for_nobody(), "nor did this");
+}
+
+fn score(name: str) -> int {
+    let n = /scoreboard players get $(name) tested;
+    return n.unwrap_or(-1);
+}
+
+#[test]
+fn commands_are_written_as_in_minecraft() {
+    let n = 3;
+    /scoreboard players set #slash tested $(n);
+    /scoreboard players add #slash tested $(n * 2 - 2);
+    assert_eq(score("#slash"), 7, "values go into the command");
+    /say it's fine; /say a "quote", a \ and :) (all of it;
+    /setblock 0 -60 2 minecraft:oak_stairs[facing=east,half=top];
+    let stairs = /execute if block 0 -60 2 minecraft:oak_stairs[facing=east,half=top];
+    assert(stairs.is_ok(), "the block has its states");
+    let missing = /scoreboard players get #nobody_at_all tested;
+    assert(missing.is_err(), "a command that fails is an error");
+}
+
+#[test]
+fn entities_and_text_go_into_commands() {
+    let pig = summon("minecraft:pig", 0, -60, 0);
+    let mark = "chosen";
+    let height = 4;
+    /data merge entity $(pig) {
+        NoAI: 1b,
+        Tags: ["kept; really", "$(mark)"]
+    };
+    assert(exists(@e[type=pig, tag=chosen]), "the text is in the NBT");
+    /tp $(pig) ~ ~$(height) ~;
+    let there = /execute positioned 0 -56 0 if entity @e[type=pig,distance=..2];
+    assert(there.is_ok(), "part of a coordinate can be a value");
+    let cmd = command::parse("kill @s").unwrap();
+    /execute as $(pig) run $(cmd);
+    assert(!exists(pig), "a whole command can be a value");
+}
+
+#[test(strict_commands)]
+fn a_command_in_a_loop_and_a_branch() {
+    for i in 0..3 {
+        /scoreboard players set #loop tested $(i);
+        if i == 1 { /scoreboard players set #branch tested $(i + 10); }
+    }
+    assert_eq(score("#loop") * 100 + score("#branch"), 211, "each ran when it should");
+}
+
+#[test]
+fn versions_have_their_own_commands() {
+    let pig = summon("minecraft:pig", 0, -60, 0);
+    #[minecraft(">=26.1")]
+    /rotate $(pig) 90 0;
+    #[minecraft("<26.1")]
+    /tp $(pig) ~ ~ ~ 90 0;
+    assert_eq(pig.rotation().unwrap().yaw.whole, 90, "it turned");
 }

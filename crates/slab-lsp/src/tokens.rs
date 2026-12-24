@@ -141,6 +141,13 @@ pub fn format_holes(program: &slab::syntax::ast::Program) -> Vec<Hole> {
                 }
             }
         }
+        if let slab::syntax::ast::ExprKind::Command(parts) = &e.kind {
+            for p in parts {
+                if let slab::syntax::ast::CommandPart::Value(inner) = p {
+                    holes.push(Hole { outer: e.span, inner: inner.span });
+                }
+            }
+        }
     };
     analysis::each_expr(program, &mut sink);
     holes

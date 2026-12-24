@@ -674,3 +674,17 @@ fn a_wrong_id_is_shown_while_editing() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("there is no entity type `minecraft:cwo`"), "{found:?}");
 }
+
+#[test]
+fn commands_are_checked_and_their_values_known() {
+    let main = "import game::*;\n#[load]\nfn boot() {\n    let count = 3;\n    /give @a minecraft:dimond $(count);\n    /somemod do $(count);\n}\n";
+    let d = Dir::new("slash", &[("Slab.toml", "[project]\nname = \"t\"\ncommands = [\"somemod\"]\n"), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    let found = ws.open(&uri, main, 1).remove(0).diagnostics;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("there is no item `minecraft:dimond`"), "{found:?}");
+    assert_eq!((found[0].range.start.line, found[0].range.start.character, found[0].range.end.character), (4, 13, 29));
+    let (state, _doc, module) = ws.locate(&uri).unwrap();
+    assert!(state.hover(module.unwrap(), main.rfind("count").unwrap()).unwrap_or_default().contains("int"));
+}

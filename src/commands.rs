@@ -1,12 +1,17 @@
-//! Checks the text given to `run_command`.
+//! Checks the commands of a program: `/give @a stone $(count)` and the text of `run_command`.
+//! `command_text.rs` reads the text; this file finds it.
 //!
-//! slab has to know which command it is: the text starts with the command's name, wherever it was
-//! written (`flow.rs` follows it back). Text that is only known while the game runs goes through
-//! `command::parse` first, which asks the game.
+//! For `run_command`, slab has to know which command it is: the text starts with the command's name,
+//! wherever it was written (`flow.rs` follows it back). Text that is only known while the game runs
+//! goes through `command::parse` first, which asks the game.
 
-use crate::diag::Diagnostic;
+use crate::command_text::{self, Around, Hole, Problem, Text};
+use crate::datapack::Target;
+use crate::diag::{Diagnostic, Span};
 use crate::flow::{Assigned, Flow, Origin, Place};
-use crate::sema::hir::{Expr, ExprKind, FormatPart, Hir};
+use crate::ids;
+use crate::sema::hir::{Expr, ExprKind, FormatPart, Hir, MethodKind};
+use crate::sema::ty::Ty;
 use crate::syntax::ast::BinOp;
 
 /// The first word of some text, when it is written in the program: `give` of
@@ -37,29 +42,126 @@ pub fn first_word(e: &Expr) -> Option<&str> {
     (!word.is_empty()).then_some(word)
 }
 
-/// Every `run_command` whose text slab cannot follow back to a command.
-pub fn check(hir: &Hir) -> Vec<Diagnostic> {
+/// The builtin behind `/give @a stone $(count)`: its arguments are the pieces of the command, text
+/// and values.
+pub const SLASH: &str = "/";
+
+/// What a program may use besides Minecraft itself, from `Slab.toml`.
+#[derive(Clone, Debug, Default)]
+pub struct Outside {
+    /// Namespaces of mods and other packs: `uses`.
+    pub uses: Vec<String>,
+    /// Commands of mods: `commands`.
+    pub commands: Vec<String>,
+    /// The namespace of the pack itself.
+    pub namespace: String,
+}
+
+/// Checks every command that is written in the program, for one version.
+pub fn check(hir: &Hir, target: Target, outside: &Outside) -> Vec<Diagnostic> {
     let mut calls: Vec<Place> = Vec::new();
+    let mut slashes: Vec<Place> = Vec::new();
     let flow = Flow::read(
         hir,
         &mut |p| {
-            if let ExprKind::Builtin { name: "run_command", args } = &p.expr.kind
-                && let Some(text) = args.first()
-            {
-                calls.push(Place { expr: text, ..p });
+            if let ExprKind::Builtin { name, args } = &p.expr.kind {
+                match (*name, args.first()) {
+                    ("run_command", Some(text)) => calls.push(Place { expr: text, ..p }),
+                    (SLASH, _) => slashes.push(p),
+                    _ => {}
+                }
             }
         },
         &mut |_, _| {},
     );
-    let mut out = Vec::new();
+    let mut own = outside.uses.clone();
+    own.push(outside.namespace.clone());
+    let around = Around { target, uses: &own, commands: &outside.commands };
+    let file = |func: usize| hir.files.get(hir.fns[func].module).copied().unwrap_or(0);
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let mut report = |func: usize, d: Diagnostic| {
+        let d = d.in_file(file(func));
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    };
+    let problem = |p: Problem| {
+        let mut d = Diagnostic::new(p.message, p.span);
+        d.hint = p.hint;
+        d
+    };
     for call in calls {
-        if !flow.trace(hir, call, Assigned::Follow).iter().all(known) {
+        let origins = flow.trace(hir, call, Assigned::Follow);
+        if !origins.iter().all(known) {
             let hint = "ask the game whether it is one: `match command::parse(text) { Ok(cmd) => { run_command(cmd); } Err(_) => { .. } }`";
-            let d = Diagnostic::new("slab cannot tell which command this is: the text is only known while the game runs", call.expr.span);
-            out.push(d.hint(hint).in_file(hir.files.get(hir.fns[call.func].module).copied().unwrap_or(0)));
+            report(call.func, Diagnostic::new("slab cannot tell which command this is: the text is only known while the game runs", call.expr.span).hint(hint));
+            continue;
+        }
+        for origin in origins.iter().filter(|o| !is_parsed(o.expr) && !o.expr.ty.is_error()) {
+            let mut text = Text::default();
+            add_text(origin.expr, origin.expr.span, &mut text);
+            if origin.open {
+                text.push_hole(Hole::Anything, 0, origin.expr.span);
+            }
+            if let Some(p) = command_text::check(&text, &around).problem {
+                report(origin.func, problem(p));
+            }
+        }
+    }
+    for at in slashes {
+        let ExprKind::Builtin { args, .. } = &at.expr.kind else { continue };
+        if args.iter().any(|a| a.ty.is_error()) {
+            continue;
+        }
+        let mut text = Text::default();
+        for (i, a) in args.iter().enumerate() {
+            match &a.kind {
+                ExprKind::Str(s) if (a.span.end - a.span.start) as usize == s.len() => text.push(s, a.span.start),
+                ExprKind::Str(s) => text.push_at(s, a.span),
+                _ if is_parsed(a) => text.push_hole(Hole::Command, i, a.span),
+                ExprKind::Method { kind: MethodKind::Intrinsic("entity.selector"), .. } => text.push_hole(Hole::Entity, i, a.span),
+                _ if a.ty == Ty::Int => text.push_hole(Hole::Int, i, a.span),
+                _ => text.push_hole(Hole::Text, i, a.span),
+            }
+        }
+        let verdict = command_text::check(&text, &around);
+        if let Some(p) = verdict.problem {
+            report(at.func, problem(p));
+        }
+        // `$(item)` where an item goes: follow it back, as for slab's own functions
+        for name in verdict.names {
+            for origin in flow.trace(hir, Place { expr: &args[name.hole], ..at }, Assigned::Stop) {
+                let ExprKind::Str(id) = &origin.expr.kind else { continue };
+                if let Err((message, hint)) = ids::check_name(&name.registry, &name.noun, id, target, &own) {
+                    report(origin.func, problem(Problem { span: origin.expr.span, message, hint }));
+                }
+            }
         }
     }
     out
+}
+
+/// The text of a `run_command`. A value in it can be several arguments.
+fn add_text(e: &Expr, whole: Span, out: &mut Text) {
+    match &e.kind {
+        // written as it is, between two quotes
+        ExprKind::Str(s) if (e.span.end - e.span.start) as usize == s.len() + 2 => out.push(s, e.span.start + 1),
+        ExprKind::Str(s) => out.push_at(s, e.span),
+        ExprKind::Format(parts) => {
+            for p in parts {
+                match p {
+                    FormatPart::Lit(s) => out.push_at(s, whole),
+                    FormatPart::Expr(e) => add_text(e, whole, out),
+                }
+            }
+        }
+        ExprKind::Binary { op: BinOp::Add, lhs, rhs } => {
+            add_text(lhs, whole, out);
+            add_text(rhs, whole, out);
+        }
+        ExprKind::Int(n) => out.push_at(&n.to_string(), whole),
+        _ => out.push_hole(if e.ty == Ty::Int { Hole::Int } else { Hole::Anything }, 0, whole),
+    }
 }
 
 /// Whether the command is written in the program, or was parsed.
@@ -89,7 +191,59 @@ mod tests {
         let src = format!("import game::*;\nglobal G: str = \"say hi\";\nstruct S {{ text: str }}\n{body}");
         let program = crate::syntax::parse(&src).unwrap_or_else(|e| panic!("{}: {src}", e.message));
         let hir = crate::sema::check(&program).unwrap_or_else(|r| panic!("{body}: {:?}", r.errors)).hir;
-        check(&hir).len()
+        check(&hir, Target::LATEST, &Outside::default()).iter().filter(|d| d.message.contains("cannot tell")).count()
+    }
+
+    /// The problems of a function body: the message, and the text it points to.
+    fn problems(body: &str) -> Vec<(String, String)> {
+        let src = format!("import game::*;\nfn spawn(kind: str) {{ /summon $(kind) ~ ~ ~; }}\nfn f(n: int, s: str, boss: Entity, cmd: Command) {{ {body} }}");
+        let program = crate::syntax::parse(&src).unwrap_or_else(|e| panic!("{}: {src}", e.message));
+        let hir = crate::sema::check(&program).unwrap_or_else(|r| panic!("{body}: {:?}", r.errors)).hir;
+        let outside = Outside { uses: vec!["create".into()], commands: vec!["somemod".into()], namespace: "t".into() };
+        check(&hir, Target::LATEST, &outside).into_iter().map(|d| (d.message, src[d.span.start as usize..d.span.end as usize].to_owned())).collect()
+    }
+
+    #[test]
+    fn commands_that_are_right() {
+        for good in [
+            "/say hi;",
+            "/say it's fine :) (really;",
+            "/give @a minecraft:diamond_sword $(n);",
+            "/give @a $(s) $(n);",
+            "/tp $(boss) ~ ~$(n) ~;",
+            "/data merge entity $(boss) {CustomName:\"a;b\",Tags:[\"$(s)\"]};",
+            "/data merge entity $(boss) {\n    NoAI: 1b,\n    Tags: [\"a\"],\n};",
+            "/execute as @a run $(cmd);",
+            "/function t:anything;",
+            "/somemod whatever {;",
+            "/setblock ~ ~ ~ create:cogwheel;",
+            "let hit = /damage @s 4 minecraft:freeze; if hit.is_ok() { /say ow; }",
+            "spawn(\"minecraft:cow\");",
+            "run_command(\"time set day\"); run_command(f\"tp @s {s}\"); run_command(f\"tp @s {n} {n} {n}\");",
+        ] {
+            assert_eq!(problems(good), [], "{good}");
+        }
+    }
+
+    #[test]
+    fn mistakes_point_to_the_place() {
+        for (bad, message, at) in [
+            ("/give @a minecraft:dimond;", "there is no item `minecraft:dimond`", "minecraft:dimond"),
+            ("/give @a $(n);", "expected an item", "n"),
+            ("/tp $(boss) 1 2;", "expected 3 coordinates", "1 2"),
+            ("/setblock ~ ~ ~ oak_stairs[facing=$(s),haf=top];", "the block `oak_stairs` has no state `haf`", "haf"),
+            ("spawn(\"minecraft:cwo\");", "there is no entity type `minecraft:cwo`", "\"minecraft:cwo\""),
+            ("let k = \"stnoe\"; /setblock ~ ~ ~ $(k);", "there is no block `minecraft:stnoe`", "\"stnoe\""),
+            ("/say $(cmd);", "a `Command` can only be where a command starts", "cmd"),
+            ("run_command(\"give @a minecraft:dimond\");", "there is no item `minecraft:dimond`", "minecraft:dimond"),
+            ("let c = \"sumon pig\"; run_command(c);", "there is no command `sumon`", "sumon"),
+            ("run_command(f\"gve @a stone {n}\");", "there is no command `gve`", "f\"gve @a stone {n}\""),
+            ("run_command(f\"give @a stone {n} {n}\");", "the command is already complete", "f\"give @a stone {n} {n}\""),
+        ] {
+            let found = problems(bad);
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(found[0].0.starts_with(message) && found[0].1 == at, "{bad}: {found:?}");
+        }
     }
 
     #[test]

@@ -302,6 +302,13 @@ pub enum FormatPart {
     Expr(Expr),
 }
 
+/// A piece of a command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CommandPart {
+    Text(String, Span),
+    Value(Expr),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ExprKind {
     Int(i64),
@@ -310,6 +317,8 @@ pub enum ExprKind {
     Str(String),
     /// `f"x = {x}"`: text with embedded expressions.
     Format(Vec<FormatPart>),
+    /// `/give @a stone $(count)`: a command written as in Minecraft.
+    Command(Vec<CommandPart>),
     Ident(String),
     List(Vec<Expr>),
     /// `{ a: 1 }`
