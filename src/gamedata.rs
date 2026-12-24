@@ -143,6 +143,11 @@ fn read_nodes(lines: &mut std::iter::Peekable<std::str::Lines<'static>>, depth: 
     out
 }
 
+/// Every id of a registry in any version, sorted, and the versions that have it.
+pub fn names(registry: &str) -> impl Iterator<Item = (&'static str, Versions)> {
+    registries().get(registry).into_iter().flatten().map(|(id, v)| (*id, *v))
+}
+
 /// Every id of a registry in one version, sorted.
 pub fn ids(registry: &str, target: Target) -> impl Iterator<Item = &'static str> {
     registries().get(registry).into_iter().flatten().filter(move |(_, v)| v.has(target)).map(|(id, _)| *id)

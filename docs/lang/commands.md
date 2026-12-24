@@ -31,6 +31,10 @@ A command without values is written as it is. slab does not translate it between
 
 `tools/check_commands.py` keeps this honest. It writes every argument of every command in many ways, right and wrong, and compares slab with a real server of each version. On 106,905 commands slab found 99.3% of those the servers refuse, and refused none that they accept, except names that do not exist: `locate structure minecraft:nothing` only fails when it runs, and slab says so at once.
 
+## In the editor
+
+`src/command_text/complete.rs` goes through the same tree and says what can come next: words, ids of the right kind, block states, item components, slots, selectors and coordinates. `crates/slab-lsp/src/command.rs` asks it for a `/command`, for the text of `run_command`, and for ids in `summon("..")`, `setblock`, `effect::give`, `particle`, `in ".."` and `@e[type=..]`. It offers what the newest version of the project has; an id that not all versions have says so.
+
 ## Not checked
 
 * What the values inside NBT, item components and text mean: `{Healht:20}` is fine.

@@ -60,7 +60,8 @@ pub fn lex_tolerant(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
 /// a value in front of it, and none of these ends one.
 fn command_can_start(before: &[Token]) -> bool {
     match before.last().map(|t| &t.tok) {
-        None | Some(Tok::Semi | Tok::LBrace | Tok::RBrace | Tok::Eq | Tok::Kw(Kw::Return)) => true,
+        // after a line that is still being typed, the next one counts
+        None | Some(Tok::Semi | Tok::LBrace | Tok::RBrace | Tok::Eq | Tok::Kw(Kw::Return) | Tok::Error) => true,
         // `#[minecraft(">=26.4")] /effect ..`, but not `xs[0] /n`
         Some(Tok::RBracket) => {
             let mut depth = 0;

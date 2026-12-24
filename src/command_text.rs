@@ -7,6 +7,8 @@
 //!
 //! `tools/check_commands.py` compares the verdicts with real servers.
 
+pub mod complete;
+
 use std::fmt::Write;
 
 use crate::datapack::Target;
@@ -147,6 +149,64 @@ impl Piece {
 
 const COLORS: &[&str] = &["black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"];
 const GAMEMODES: &[&str] = &["survival", "creative", "adventure", "spectator"];
+
+/// The words an argument can be, for the types that are one of a few.
+fn choices(kind: &str) -> Option<Vec<String>> {
+    let words: &[&str] = match kind {
+        "bool" => &["true", "false"],
+        "operation" => &["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"],
+        "scoreboard_slot" => return Some(["list", "sidebar", "below_name"].iter().map(|s| (*s).to_owned()).chain(COLORS.iter().map(|c| format!("sidebar.team.{c}"))).collect()),
+        "color" | "team_color" => return Some(COLORS.iter().chain(&["reset"]).map(|c| (*c).to_owned()).collect()),
+        "gamemode" => GAMEMODES,
+        "entity_anchor" => &["eyes", "feet"],
+        "heightmap" => &["world_surface", "motion_blocking", "motion_blocking_no_leaves", "ocean_floor"],
+        "template_mirror" => &["none", "front_back", "left_right"],
+        "template_rotation" => &["none", "clockwise_90", "180", "counterclockwise_90"],
+        _ => return None,
+    };
+    Some(words.iter().map(|w| (*w).to_owned()).collect())
+}
+
+/// Where the ids of an argument are.
+struct Place {
+    registry: String,
+    noun: String,
+    /// Whether a `#tag` can be there too.
+    tags: bool,
+    /// Whether the thing itself can be written out as NBT.
+    inline: bool,
+}
+
+/// The registry of an argument that is an id; `name` is what the command calls it.
+fn place_of(a: &Argument, name: &str) -> Option<Place> {
+    let place = |registry: &str, noun: &str, tags: bool, inline: bool| Some(Place { registry: registry.to_owned(), noun: noun.to_owned(), tags, inline });
+    let of_setting = |tags: bool| a.setting("registry").and_then(|r| place(r, &noun(r), tags, false));
+    match a.kind {
+        "resource" | "resource_key" => of_setting(false),
+        "resource_or_tag" | "resource_or_tag_key" => of_setting(true),
+        "dimension" => place("dimension", "dimension", false, false),
+        "particle" => place("particle_type", "particle", false, false),
+        "block_state" => place("block", "block", false, false),
+        "block_predicate" => place("block", "block", true, false),
+        "item_stack" => place("item", "item", false, false),
+        "item_predicate" => place("item", "item", true, false),
+        "item_slot" | "item_slots" | "slot_source" => place("slot", "slot", false, false),
+        "resource_location" => match name {
+            "sound" => place("sound_event", "sound", false, false),
+            "recipe" => place("recipe", "recipe", false, false),
+            "advancement" => place("advancement", "advancement", false, false),
+            _ => None,
+        },
+        "loot_table" => place("loot_table", "loot table", false, true),
+        "loot_predicate" => place("predicate", "predicate", false, true),
+        "loot_modifier" => place("item_modifier", "item modifier", false, true),
+        "context_int_provider" => place("context_int_provider", "number provider", false, true),
+        "context_float_provider" => place("context_float_provider", "number provider", false, true),
+        "dialog" => place("dialog", "dialog", false, true),
+        "feature" => place("worldgen/feature", "feature", false, true),
+        _ => None,
+    }
+}
 
 impl Reader<'_> {
     // ------------------------------------------------------------------ characters
@@ -319,8 +379,18 @@ impl Reader<'_> {
             }
             _ => {}
         }
+        if matches!(a.kind, "color" | "team_color") && self.around.target.format.0 < 107 {
+            // 1.21.1 and 26.1 do not mind capitals
+            let start = self.pos;
+            if COLORS.contains(&self.word().text.to_ascii_lowercase().as_str()) {
+                return Ok(());
+            }
+            self.pos = start;
+        }
+        if let Some(words) = choices(a.kind) {
+            return self.one_of(&words.iter().map(String::as_str).collect::<Vec<_>>(), &describe_a(a));
+        }
         match a.kind {
-            "bool" => self.one_of(&["true", "false"], "`true` or `false`"),
             "integer" => self.integer(a),
             "double" | "float" => self.decimal(a),
             "time" => self.time(a),
@@ -373,38 +443,16 @@ impl Reader<'_> {
             "int_range" => self.range(false),
             "float_range" => self.range(true),
             "particle" => self.particle(),
-            "dimension" => self.id("dimension", "dimension"),
             "function" => {
                 let tag = self.eat('#');
                 self.any_id(if tag { "function tag" } else { "function" })
             }
-            "resource" | "resource_key" => {
-                let registry = a.setting("registry").unwrap_or_default();
-                self.id(registry, &noun(registry))
-            }
-            "resource_or_tag" | "resource_or_tag_key" => {
-                let registry = a.setting("registry").unwrap_or_default();
-                if self.eat('#') { self.id(&format!("tags/{registry}"), &format!("{} tag", noun(registry))) } else { self.id(registry, &noun(registry)) }
-            }
-            "resource_location" => match name {
-                "sound" => self.id("sound_event", "sound"),
-                "recipe" => self.id("recipe", "recipe"),
-                "advancement" => self.id("advancement", "advancement"),
-                _ => self.any_id("id"),
-            },
-            "loot_table" => self.id_or_inline("loot_table", "loot table"),
-            "loot_predicate" => self.id_or_inline("predicate", "predicate"),
-            "loot_modifier" => self.id_or_inline("item_modifier", "item modifier"),
-            "context_int_provider" => self.id_or_inline("context_int_provider", "number provider"),
-            "context_float_provider" => self.id_or_inline("context_float_provider", "number provider"),
             // a slot, several, or a source of a data pack
             "slot_source" => match self.peek() {
                 Some('{' | '[') => self.nbt(),
                 _ if self.word_at(self.pos).contains(':') => self.id("slot_source", "slot source"),
                 _ => self.slot(true),
             },
-            "dialog" => self.id_or_inline("dialog", "dialog"),
-            "feature" => self.id_or_inline("worldgen/feature", "feature"),
             "objective_criteria" => {
                 let p = self.word();
                 match ids::check_criteria(&p.text, self.around.target, self.around.uses) {
@@ -412,26 +460,6 @@ impl Reader<'_> {
                     _ => Ok(()),
                 }
             }
-            "operation" => self.one_of(&["=", "+=", "-=", "*=", "/=", "%=", "<", ">", "><"], "an operation such as `+=`"),
-            "scoreboard_slot" => {
-                let all: Vec<String> = ["list", "sidebar", "below_name"].iter().map(|s| (*s).to_owned()).chain(COLORS.iter().map(|c| format!("sidebar.team.{c}"))).collect();
-                self.one_of(&all.iter().map(String::as_str).collect::<Vec<_>>(), "`list`, `sidebar`, `below_name` or `sidebar.team.<color>`")
-            }
-            "color" | "team_color" => {
-                let start = self.pos;
-                let word = self.word().text;
-                // 1.21.1 and 26.1 do not mind capitals
-                if self.around.target.format.0 < 107 && COLORS.contains(&word.to_ascii_lowercase().as_str()) {
-                    return Ok(());
-                }
-                self.pos = start;
-                self.one_of(&[COLORS, &["reset"]].concat(), "a color such as `red`")
-            }
-            "gamemode" => self.one_of(GAMEMODES, "a game mode"),
-            "entity_anchor" => self.one_of(&["eyes", "feet"], "`eyes` or `feet`"),
-            "heightmap" => self.one_of(&["world_surface", "motion_blocking", "motion_blocking_no_leaves", "ocean_floor"], "a height map such as `world_surface`"),
-            "template_mirror" => self.one_of(&["none", "front_back", "left_right"], "`none`, `front_back` or `left_right`"),
-            "template_rotation" => self.one_of(&["none", "clockwise_90", "180", "counterclockwise_90"], "`none`, `clockwise_90`, `180` or `counterclockwise_90`"),
             "swizzle" => {
                 let p = self.word();
                 let twice = p.text.chars().enumerate().any(|(i, c)| p.text.chars().take(i).any(|d| d == c));
@@ -447,6 +475,17 @@ impl Reader<'_> {
                 let parts: Vec<&str> = p.text.split('-').collect();
                 let fine = parts.len() == 5 && parts.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_hexdigit()));
                 if fine || p.has_hole() { Ok(()) } else { self.fail(p.at, format!("expected a UUID, found `{}`", p.text)) }
+            }
+            "resource_location" if place_of(a, name).is_none() => self.any_id("id"),
+            _ if place_of(a, name).is_some() => {
+                let Some(place) = place_of(a, name) else { return Ok(()) };
+                if place.tags && self.eat('#') {
+                    self.id(&format!("tags/{}", place.registry), &format!("{} tag", place.noun))
+                } else if place.inline {
+                    self.id_or_inline(&place.registry, &place.noun)
+                } else {
+                    self.id(&place.registry, &place.noun)
+                }
             }
             // a type this file does not know: one word, or something in brackets
             _ => match self.peek() {
@@ -1288,6 +1327,12 @@ fn describe(a: &Argument) -> String {
         "int_range" | "float_range" => "range",
         "resource_location" => "id",
         "word" | "quoted_string" | "greedy_string" => "text",
+        "operation" => "operation such as `+=`",
+        "color" | "team_color" => "color such as `red`",
+        "gamemode" => "game mode",
+        "entity_anchor" => "`eyes` or `feet`",
+        "scoreboard_slot" => "place to show scores, such as `sidebar`",
+        "heightmap" => "height map such as `world_surface`",
         "game_profile" => "player",
         "resource" | "resource_key" | "resource_or_tag" | "resource_or_tag_key" => return noun(a.setting("registry").unwrap_or("id")),
         other => return other.replace('_', " "),

@@ -97,7 +97,7 @@ pub fn completions(state: &ProjectState, module: usize, text: &str, offset: usiz
     match ctx {
         Ctx::Key { taken } => {
             for k in SELECTOR_KEYS.iter().filter(|k| k.repeatable || !taken.iter().any(|t| t == k.name)) {
-                out.push(Item { label: k.name.to_owned(), kind: 10, detail: Some(format!("{}={}", k.name, k.value)), docs: Some(k.doc.to_owned()), insert: Some(k.snippet.to_owned()) });
+                out.push(Item { label: k.name.to_owned(), kind: 10, detail: Some(format!("{}={}", k.name, k.value)), docs: Some(k.doc.to_owned()), insert: Some(k.snippet.to_owned()), replace: None });
             }
         }
         Ctx::Value { key } => {
@@ -107,13 +107,13 @@ pub fn completions(state: &ProjectState, module: usize, text: &str, offset: usiz
                 _ => &[],
             };
             for c in choices {
-                out.push(Item { label: (*c).to_owned(), kind: 20, detail: Some(format!("{key}={c}")), docs: None, insert: None });
+                out.push(Item { label: (*c).to_owned(), kind: 20, detail: Some(format!("{key}={c}")), docs: None, insert: None, replace: None });
             }
         }
         Ctx::Objective => {
             for (mi, m) in state.modules.iter().enumerate() {
                 for d in m.defs.defs().iter().filter(|d| d.kind == DefKind::Objective && (mi == module || d.public)) {
-                    out.push(Item { label: d.name.clone(), kind: 6, detail: Some(d.detail.clone()), docs: d.docs.clone(), insert: Some(format!("{}=${{1:1..}}", d.name)) });
+                    out.push(Item { label: d.name.clone(), kind: 6, detail: Some(d.detail.clone()), docs: d.docs.clone(), insert: Some(format!("{}=${{1:1..}}", d.name)), replace: None });
                 }
             }
         }

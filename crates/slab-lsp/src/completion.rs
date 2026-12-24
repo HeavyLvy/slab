@@ -1,4 +1,4 @@
-//! Completion: what could be typed at the cursor. Three modes — after `::` (module items
+//! Completion: what could be typed at the cursor. Commands and ids are in `command.rs`. Else three modes — after `::` (module items
 //! and module paths, built-in modules included), after `.` (struct fields, list/string methods) and
 //! plain (keywords, builtins, project items). Plus type names after `: `.
 
@@ -17,6 +17,11 @@ use crate::state::{ProjectState, Workspace};
 pub fn completions(ws: &Workspace, uri: &str, offset: usize) -> Option<Vec<Item>> {
     let (state, doc, module) = ws.locate(uri)?;
     let module = module?;
+    // the options of a selector are the same in a command; its `type=` is an id
+    if let Some(items) = crate::command::items(state, &doc.text, offset) {
+        let options = crate::selector::completions(state, module, &doc.text, offset).filter(|o| !o.is_empty());
+        return Some(options.unwrap_or(items));
+    }
     if inside_string(&doc.text, offset) {
         return None;
     }
@@ -52,7 +57,7 @@ fn module_items(state: &ProjectState, module: usize, chain: &[String]) -> Option
             && !tail.contains("::")
             && tail != "main"
         {
-            out.push(Item { label: tail.to_owned(), kind: 9, detail: Some(format!("module `{name}`")), docs: None, insert: None });
+            out.push(Item { label: tail.to_owned(), kind: 9, detail: Some(format!("module `{name}`")), docs: None, insert: None, replace: None });
         }
     }
     if let Some(target) = module_index(state, &chain.join("::")) {
@@ -61,7 +66,7 @@ fn module_items(state: &ProjectState, module: usize, chain: &[String]) -> Option
             if only_pub && !def.public {
                 continue;
             }
-            out.push(Item { label: def.name.clone(), kind: item_kind(def), detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None });
+            out.push(Item { label: def.name.clone(), kind: item_kind(def), detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None, replace: None });
         }
     }
     if chain.len() == 1 {
@@ -80,13 +85,13 @@ fn type_members(state: &ProjectState, module: usize, ty: &str) -> Vec<Item> {
         for def in m.defs.defs() {
             if def.kind == DefKind::Enum && def.name == ty && visible(def) {
                 for (name, written) in &def.variants {
-                    out.push(Item { label: name.clone(), kind: 20, detail: Some(format!("{ty}::{written}")), docs: None, insert: None });
+                    out.push(Item { label: name.clone(), kind: 20, detail: Some(format!("{ty}::{written}")), docs: None, insert: None, replace: None });
                 }
             }
             if let Some(name) = def.name.strip_prefix(&method_prefix)
                 && def.kind == DefKind::Fn
             {
-                out.push(Item { label: name.to_owned(), kind: 2, detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None });
+                out.push(Item { label: name.to_owned(), kind: 2, detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None, replace: None });
             }
         }
     }
@@ -96,18 +101,18 @@ fn type_members(state: &ProjectState, module: usize, ty: &str) -> Vec<Item> {
 /// Type names after ` : `.
 fn type_items(state: &ProjectState, module: usize) -> Option<Vec<Item>> {
     let mut out = vec![
-        Item { label: "int".into(), kind: 14, detail: None, docs: None, insert: None },
-        Item { label: "bool".into(), kind: 14, detail: None, docs: None, insert: None },
-        Item { label: "str".into(), kind: 14, detail: None, docs: None, insert: None },
-        Item { label: "list<T>".into(), kind: 14, detail: None, docs: None, insert: Some("list<${1:int}>".to_owned()) },
-        Item { label: "game::Entity".into(), kind: 22, detail: Some("a reference to one entity".into()), docs: None, insert: None },
+        Item { label: "int".into(), kind: 14, detail: None, docs: None, insert: None, replace: None },
+        Item { label: "bool".into(), kind: 14, detail: None, docs: None, insert: None, replace: None },
+        Item { label: "str".into(), kind: 14, detail: None, docs: None, insert: None, replace: None },
+        Item { label: "list<T>".into(), kind: 14, detail: None, docs: None, insert: Some("list<${1:int}>".to_owned()), replace: None },
+        Item { label: "game::Entity".into(), kind: 22, detail: Some("a reference to one entity".into()), docs: None, insert: None, replace: None },
     ];
     for m in &state.modules {
         for def in m.defs.defs().iter().filter(|d| matches!(d.kind, DefKind::Struct | DefKind::Enum)) {
             if m.name != state.modules[module].name && !def.public {
                 continue;
             }
-            out.push(Item { label: def.name.clone(), kind: 22, detail: Some(def.detail.clone()), docs: None, insert: None });
+            out.push(Item { label: def.name.clone(), kind: 22, detail: Some(def.detail.clone()), docs: None, insert: None, replace: None });
         }
     }
     dedupe(&mut out);
@@ -117,10 +122,10 @@ fn type_items(state: &ProjectState, module: usize) -> Option<Vec<Item>> {
 /// Keywords, builtins and the project's items (pub ones when they live in other modules).
 fn plain_items(state: &ProjectState, module: usize, offset: usize) -> Option<Vec<Item>> {
     use slab::syntax::token::Kw;
-    let mut out: Vec<Item> = Kw::ALL.iter().map(|k| Item { label: k.as_str().to_owned(), kind: 14, detail: None, docs: None, insert: None }).collect();
+    let mut out: Vec<Item> = Kw::ALL.iter().map(|k| Item { label: k.as_str().to_owned(), kind: 14, detail: None, docs: None, insert: None, replace: None }).collect();
     // module heads; the functions themselves are offered after `std::` / `game::`
     for m in ["std", "game"] {
-        out.push(Item { label: m.into(), kind: 9, detail: Some("built-in module".into()), docs: None, insert: None });
+        out.push(Item { label: m.into(), kind: 9, detail: Some("built-in module".into()), docs: None, insert: None, replace: None });
     }
     for m in &state.modules {
         for def in m.defs.defs().iter() {
@@ -131,13 +136,13 @@ fn plain_items(state: &ProjectState, module: usize, offset: usize) -> Option<Vec
             if m.name != state.modules[module].name && !def.public {
                 continue;
             }
-            out.push(Item { label: def.name.clone(), kind: item_kind(def), detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None });
+            out.push(Item { label: def.name.clone(), kind: item_kind(def), detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: None, replace: None });
         }
     }
     if let Some(hir) = &state.hir {
         for (name, ty, mutable) in crate::analysis::locals_before(hir, module, offset) {
             let detail = format!("{}{name}: {ty}", if mutable { "let mut " } else { "let " });
-            out.insert(0, Item { label: name, kind: 6, detail: Some(detail), docs: None, insert: None });
+            out.insert(0, Item { label: name, kind: 6, detail: Some(detail), docs: None, insert: None, replace: None });
         }
     }
     dedupe(&mut out);
@@ -198,7 +203,7 @@ fn member_items(ws: &Workspace, uri: &str, module: usize, offset: usize) -> Opti
             let s = hir.structs.get(id.0)?;
             let owner = &s.name;
             for (n, t) in &s.fields {
-                out.push(Item { label: n.clone(), kind: 5, detail: Some(format!("field of `{owner}`: `{}`", display(t))), docs: None, insert: None });
+                out.push(Item { label: n.clone(), kind: 5, detail: Some(format!("field of `{owner}`: `{}`", display(t))), docs: None, insert: None, replace: None });
             }
         }
         Ty::List(t) => {
@@ -238,7 +243,7 @@ fn member_items(ws: &Workspace, uri: &str, module: usize, offset: usize) -> Opti
             let placeholders = rest.iter().enumerate().map(|(i, a)| format!("${{{}:{a}}}", i + 1)).collect::<Vec<_>>().join(", ");
             let args = f.params.iter().skip(1).map(|p| format!("{}: {}", f.locals[p.0].name, display(&f.locals[p.0].ty))).collect::<Vec<_>>().join(", ");
             let ret = if matches!(f.ret, Ty::Unit) { String::new() } else { format!(" -> {}", display(&f.ret)) };
-            out.push(Item { label: name.to_owned(), kind: 2, detail: Some(format!("fn {name}(self{}{args}){ret}", if args.is_empty() { "" } else { ", " })), docs: None, insert: Some(format!("{name}({placeholders})")) });
+            out.push(Item { label: name.to_owned(), kind: 2, detail: Some(format!("fn {name}(self{}{args}){ret}", if args.is_empty() { "" } else { ", " })), docs: None, insert: Some(format!("{name}({placeholders})")), replace: None });
         }
         for m in &ws.locate(uri)?.0.modules {
             for def in m.defs.defs() {
@@ -249,7 +254,7 @@ fn member_items(ws: &Workspace, uri: &str, module: usize, offset: usize) -> Opti
                 let args = def.detail.split_once('(').and_then(|(_, r)| r.rsplit_once(')')).map_or("", |(a, _)| a);
                 let rest: Vec<&str> = args.split(',').map(str::trim).skip(1).filter(|a| !a.is_empty()).collect();
                 let placeholders = rest.iter().enumerate().map(|(i, a)| format!("${{{}:{}}}", i + 1, a.split(':').next().unwrap_or("x"))).collect::<Vec<_>>().join(", ");
-                out.push(Item { label: name.to_owned(), kind: 2, detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: Some(format!("{name}({placeholders})")) });
+                out.push(Item { label: name.to_owned(), kind: 2, detail: Some(def.detail.clone()), docs: def.docs.clone(), insert: Some(format!("{name}({placeholders})")), replace: None });
             }
         }
     }
@@ -262,7 +267,7 @@ fn any_fields(state: &ProjectState) -> Option<Vec<Item>> {
     for m in &state.modules {
         for def in m.defs.by_kind(DefKind::Struct) {
             for (n, t) in &def.fields {
-                out.push(Item { label: n.clone(), kind: 5, detail: Some(format!("field of `{}`: `{t}`", def.name)), docs: None, insert: None });
+                out.push(Item { label: n.clone(), kind: 5, detail: Some(format!("field of `{}`: `{t}`", def.name)), docs: None, insert: None, replace: None });
             }
         }
     }
@@ -282,6 +287,7 @@ fn method(name: &str, ret: &str, args: &[&str]) -> Item {
         detail: Some(format!("{name}({}){ret}", args.join(", "))),
         docs: None,
         insert: Some(format!("{name}({placeholders})")),
+        replace: None,
     }
 }
 
