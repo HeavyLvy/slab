@@ -2782,7 +2782,7 @@ impl<'a> Checker<'a> {
             K::RotatedAs(e) => CtxClause::RotatedAs(self.selector_operand(e)),
             K::Align(axes) => {
                 let s = axes.name.as_str();
-                let valid = !s.is_empty() && s.chars().all(|ch| matches!(ch, 'x' | 'y' | 'z')) && s.chars().collect::<HashSet<_>>().len() == s.len();
+                let valid = !s.is_empty() && s.chars().all(|ch| matches!(ch, 'x'..='z')) && s.chars().collect::<HashSet<_>>().len() == s.len();
                 if !valid {
                     self.error_hint(axes.span, format!("invalid axes `{s}`"), "use a combination of x, y and z without repeats, such as `xz` or `xyz`");
                     return None;
