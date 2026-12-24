@@ -160,6 +160,14 @@ impl ProjectState {
         let name = hit.name.as_str();
         let own_file = self.modules[module].file_idx;
 
+        // `codes::STOP`: an item of the module named before the `::`
+        if hit.role == Role::PathItem {
+            let before = self.sources.files[own_file].text.get(..hit.span.start as usize)?.strip_suffix("::")?;
+            let start = before.rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).map_or(0, |i| i + 1);
+            let target = self.import_target(program, &Hit { name: before[start..].to_owned(), ..hit.clone() })?;
+            let d = self.modules[target].defs.by_name(name)?;
+            return Some(Definition { file_idx: self.modules[target].file_idx, span: d.name_span });
+        }
         // Locals/parameters declared in the function containing the cursor, before it.
         if let Some(span) = local_decls(program, &hit.name, offset).into_iter().next() {
             return Some(Definition { file_idx: own_file, span });
@@ -430,12 +438,23 @@ impl ProjectState {
 
     /// Hover for a value-like use.
     fn value_hover(&self, module: usize, offset: usize, hit: &Hit) -> Option<String> {
-        if let Some(hir) = &self.hir
-            && let Some(ctx) = hir_ctx_at(hir, module, offset)
-            && let Some(text) = self.hir_hover_text(hir, module, &ctx)
+        let ctx = self.hir.as_ref().and_then(|hir| Some((hir, hir_ctx_at(hir, module, offset)?)));
+        // patterns have no node of their own: a constant in one is found by its name
+        if let Some((_, ctx)) = &ctx
+            && matches!(ctx.expr.kind, HirKind::Match { .. })
+            && let Some(text) = self.def_text_at(module, offset, hit)
         {
             return Some(text);
         }
+        if let Some((hir, ctx)) = &ctx
+            && let Some(text) = self.hir_hover_text(hir, module, ctx)
+        {
+            return Some(text);
+        }
+        self.def_text_at(module, offset, hit)
+    }
+
+    fn def_text_at(&self, module: usize, offset: usize, hit: &Hit) -> Option<String> {
         self.modules.get(module)?;
         self.name_value_def(module, offset, hit)
             .and_then(|d| {

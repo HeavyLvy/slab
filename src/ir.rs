@@ -150,6 +150,9 @@ pub enum Stmt {
     /// Int local that gets whether something was. `args` fill the holes of `start` and `end`.
     Slice { dest: String, source: (VarRef, NbtPath), start: Arg<i32>, end: Option<Arg<i32>>, success: Option<String>, args: Vec<(Hole, Expr)> },
     If { cond: Expr, then: Vec<Stmt>, els: Vec<Stmt> },
+    /// Runs the arm that lists the value of the Int local `on`, or `default`. A value listed twice
+    /// belongs to the first arm. The values are tested in groups, not one after the other.
+    Switch { on: String, arms: Vec<(Vec<i32>, Vec<Stmt>)>, default: Vec<Stmt> },
     /// Leaves the function without cleaning up (`Return` drops the function's stored locals, this
     /// keeps them): a task slice that will be continued by a scheduled call. Like `Return`, it
     /// propagates out of nested blocks.

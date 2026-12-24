@@ -1,0 +1,4 @@
+//! Constants that `branches` uses as patterns.
+
+pub const GO: int = 10;
+pub const STOP: int = 11;

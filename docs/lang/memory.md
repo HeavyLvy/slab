@@ -24,7 +24,7 @@ State that **grows without bound** or **outlives its use**. Fixed-size state tha
 | **tags** you add with `tag::add` | removed from every entity by `_uninstall` |
 | scores of fake players / entities on your `objective`s | removed with the objective by `_uninstall` |
 
-Locals are dropped at the *function* boundary, not at the end of every `{ }` block: a block's locals share the function's storage slots, so a function that returns early still cleans up everything it declared. A long-running loop inside one function keeps its locals until it finishes.
+An `if` branch or `match` arm removes the locals declared in it when it ends, so a branch that did not run costs nothing. Everything else is dropped at the *function* boundary, also what is declared inside a loop (removing it on every trip would cost a command each time) and in a task that suspends. An early `return` removes what exists at that point. A long-running loop inside one function keeps its locals until it finishes.
 
 Cleanup is skipped if Minecraft aborts the call chain mid-function (the 65536-commands-per-tick limit): nothing after that point runs. The slots are simply overwritten the next time the function runs.
 
@@ -43,7 +43,7 @@ A data pack cannot detect that it has been removed, so the call has to be made b
 
 ## Implementation notes
 
-* `lower.rs`: `FnState::drop` holds the Data locals of the function (parameters and every `Let` of kind `Data`, found by a scan of the body before lowering). `emit_drop` is called before each `return 1` (after the return value has been assigned) and at the end of the function body. One local is removed inline; two or more share a generated `<fn>/_drop` function. `release_data` removes a Data temporary when it is released; call-argument temporaries are removed only after being copied into the callee's parameters.
-* Recursion: a callee's exit cleanup removes the *same* slots the caller is using, which is safe because the caller restores its saved slots from the stack right after the call returns.
+* `lower.rs`: `FnState::drop` holds the Data locals of the function (parameters and every `Let` of kind `Data`, found by a scan of the body before lowering), except those of branches outside a loop, which `lower_branch` keeps in `FnState::branches` and removes itself. `emit_drop` is called before each `return 1` (after the return value has been assigned) and at the end of the function body. One local is removed inline; two or more share a generated `<fn>/_drop` function. `release_data` removes a Data temporary when it is released; call-argument temporaries are removed only after being copied into the callee's parameters.
+* Recursion: a callee's exit cleanup removes the *same* slots the caller is using, which is safe because the caller restores its saved slots from the stack right after the call returns. The locals of a finished branch are not saved: they are gone.
 * `codegen.rs`: `summon` adds `{Tags:["<ns>.owned"]}` (an NBT argument needs a position, so `~ ~ ~` is used when none is given); `tag::add` names are collected. Both end up in `ir::Program::uninstall`, which `lower.rs` writes into `_uninstall` ahead of the state removal.
 * Tests: `src/lower.rs` and `src/compile.rs` check the generated commands; `examples/projects/e2e/checks.json` checks on a real server that locals are gone after the functions ran and that `_uninstall` removes objectives, storage, owned entities and tags while an unrelated entity survives.

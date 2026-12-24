@@ -29,10 +29,12 @@ Semantics worth knowing (all verified on a 26.3 server, see `docs/mc/05-verified
 
 * Integer arithmetic wraps at i32. `/` and `%` are **floored** (`-7 / 2 == -4`, `-7 % 2 == 1`), because that is what the scoreboard does and it avoids extra code. Constants are folded with the same rules.
 * No floats yet (`/compute` in 26.3 is the way to add them later).
-* `&&` and `||` evaluate both sides (no short circuit), so the lowering rejects calls inside them; hoist calls into locals.
+* `BinOp::And` and `BinOp::Or` evaluate both sides, so the lowering rejects calls inside them. The front end uses them only for operands that do nothing but read, and writes an `If` for the rest: in slab itself `&&` and `||` stop early.
 * A `Let` without an initial value does not clear the slot; it keeps whatever the slot held last. Give locals an initial value.
 
 ## Control flow
+
+`Switch` runs the arm for the value of an int local. Every arm is a function, and a jump function picks one with `execute if score .. run return run function ..`, in groups of 8 tests. A failed test is cheaper than entering one more function, so halving the range is not faster (measured on 48 arms, 26.3).
 
 An mcfunction has no blocks, so every `if` branch and every loop body becomes its own function `<ns>:<fn>/b<N>`.
 

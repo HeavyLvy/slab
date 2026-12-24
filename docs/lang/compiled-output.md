@@ -109,7 +109,28 @@ A constant on the right becomes `scoreboard players add`/`remove` where possible
 
 ### Comparisons, `&&`, `||`, `!`
 
-A comparison is an `execute if score` test. Chained `&&` becomes several tests in one `execute`; `||` sets a flag from each branch.
+A comparison is an `execute if score` test. Chained `&&` becomes several tests in one `execute`; `||` sets a flag from each branch. When the right side calls a function or runs a command, it goes into a branch that is skipped when the left side settles the answer:
+
+```slab show=g,g/b0
+fn ready() -> bool { return true; }
+
+fn g(a: int) -> bool {
+    return a > 1 && ready();
+}
+```
+```mcfunction
+# function demo:g
+execute store success score #g.v_both demo if score #g.v_a demo matches 2..
+execute if score #g.v_both demo matches 1 run function demo:g/b0
+scoreboard players operation #ret demo = #g.v_both demo
+return 1
+
+# function demo:g/b0
+function demo:ready
+scoreboard players operation #g.v_both demo = #ret demo
+```
+
+Without calls:
 
 ```slab show=f
 fn f(a: int, b: int) -> bool {
@@ -455,7 +476,7 @@ execute unless data storage demo:globals start run data modify storage demo:glob
 
 ### `match` and `if let`
 
-Without guards, a `match` is an `if`/`else` chain: the first arm whose pattern fits runs. The tag `t` of the enum is read, payloads are copied into the arm's bindings, and the last arm of an exhaustive match needs no test. Used as a value, the chosen arm assigns a temporary.
+Without guards, a `match` on an enum is an `if`/`else` chain: the first arm whose pattern fits runs. The tag `t` of the enum is read, payloads are copied into the arm's bindings, and the last arm of an exhaustive match needs no test. Used as a value, the chosen arm assigns a temporary.
 
 ```slab show=pick
 fn pick(o: Option<int>) -> int {
@@ -503,7 +524,31 @@ function demo:big/_drop
 return 1
 ```
 
-`int`, `bool` and `str` patterns compare with `==` (a `str` against a literal is one `execute if data` test); `A | B` is `||` of the tests. `if let P = v { A } else { B }` is the same as `match v { P => A, _ => B }`.
+A `match` on an `int` without guards is a jump. Each arm is a function, and `return run` leaves the jump as soon as one fits. With more than eight tests they are split into groups:
+
+```slab show=f,f/b3
+const STOP: int = 3;
+global speed: int = 0;
+
+fn f(code: int) {
+    match code {
+        1 => speed = 10,
+        2 | STOP => speed = 0,
+        _ => speed += 1,
+    }
+}
+```
+```mcfunction
+# function demo:f
+function demo:f/b3
+
+# function demo:f/b3
+execute if score #f.v_code demo matches 1 run return run function demo:f/b0
+execute if score #f.v_code demo matches 2..3 run return run function demo:f/b1
+return run function demo:f/b2
+```
+
+Elsewhere, `int`, `bool` and `str` patterns compare with `==` (a `str` against a literal is one `execute if data` test); `A | B` is `||` of the tests. `if let P = v { A } else { B }` is the same as `match v { P => A, _ => B }`.
 
 ## Methods
 

@@ -2,6 +2,7 @@
 import std::*;
 import game::*;
 import testing::*;
+import branches;
 import collections;
 
 objective points = "dummy";

@@ -35,7 +35,7 @@ fn operators(a: int, b: int, ok: bool) -> bool {
 }
 ```
 
-`&&` and `||` evaluate both sides, so a function call is not allowed inside them: put the call in a `let` first.
+`&&` and `||` stop as soon as the answer is known: in `a && b`, a function call or a `pop()` in `b` only runs when `a` is true.
 
 ## Control flow
 

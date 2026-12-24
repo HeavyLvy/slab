@@ -85,9 +85,9 @@ if_let_stmt := 'if' 'let' pattern '=' expr block ['else' (if_stmt | if_let_stmt 
 match_expr  := 'match' expr '{' (arm (',' arm)* [','])? '}'      // also an expression: `let x = match v { .. };`
 arm         := pattern ['if' expr] '=>' ( expr | block | 'return' [expr] | 'break' | 'continue' | place assign_op expr )
 pattern     := atom_pat ('|' atom_pat)*
-atom_pat    := '_' | INT | '-' INT | STRING | 'true' | 'false' | IDENT      // a name binds, unless it is a variant (`None`)
+atom_pat    := '_' | INT | '-' INT | STRING | 'true' | 'false' | IDENT      // a name binds, unless it is a variant (`None`) or a constant
              | [path '::'] IDENT '(' [pattern (',' pattern)* [',']] ')'      // `Some(x)`, `Phase::Done(w)`
-             | path '::' IDENT                                               // `Phase::Waiting`
+             | path '::' IDENT                                               // `Phase::Waiting`, or a constant: `codes::STOP`
              | '(' ')'
 while_stmt  := 'while' expr block
 loop_stmt   := 'loop' block

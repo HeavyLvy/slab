@@ -945,6 +945,7 @@ impl<'a> Gen<'a> {
                 let r = self.expr(rhs);
                 self.concat(vec![l, r])
             }
+            h::ExprKind::Binary { op: op @ (AstBin::And | AstBin::Or), lhs, rhs } => self.and_or(*op, lhs, rhs),
             h::ExprKind::Binary { op, lhs, rhs } => {
                 let l = self.expr(lhs);
                 let r = self.expr(rhs);
@@ -1469,6 +1470,27 @@ impl<'a> Gen<'a> {
         self.pre.push(ir::Stmt::If { cond: bad, then, els: Vec::new() });
     }
 
+    /// `a && b`, `a || b`: `b` only runs when `a` does not settle it. When `b` is no more than tests,
+    /// running it anyway changes nothing and costs less than a branch, so both are tested at once.
+    fn and_or(&mut self, op: AstBin, lhs: &h::Expr, rhs: &h::Expr) -> ir::Expr {
+        let l = self.expr(lhs);
+        let (pre, r) = self.expr_pre(rhs);
+        let plain = pre.is_empty() && only_reads(&r);
+        if plain && only_reads(&l) {
+            return ir::Expr::bin(bin_op(op), l, r);
+        }
+        let t = self.fresh("both");
+        self.pre.push(ir::Stmt::Let { name: t.clone(), kind: ir::Kind::Bool, init: Some(l) });
+        if plain {
+            return ir::Expr::bin(bin_op(op), ir::Expr::var(&t), r);
+        }
+        let cond = if op == AstBin::And { ir::Expr::var(&t) } else { ir::Expr::logical_not(ir::Expr::var(&t)) };
+        let mut then = pre;
+        then.push(ir::Stmt::Assign { target: ir::VarRef::Local(t.clone()), value: r });
+        self.pre.push(ir::Stmt::If { cond, then, els: Vec::new() });
+        ir::Expr::var(&t)
+    }
+
     // ------------------------------------------------ match
 
     /// A pattern against a value: the condition for it to fit (`None`: always) and the bindings
@@ -1573,7 +1595,27 @@ impl<'a> Gen<'a> {
             parts.push((cond, run, guard));
         }
         self.pre = saved;
+        let on = match (&val, &scrut.ty) {
+            (MatchVal::Score(ir::Expr::Var(name)), Ty::Int) if !guarded => Some(name.clone()),
+            _ => None,
+        };
+        let keys: Vec<Option<Vec<i32>>> = arms.iter().map(|a| int_keys(&a.pat)).collect();
         match done {
+            // with one value to look for, a test is as good as a jump
+            None if on.is_some() && keys.iter().flatten().flatten().count() > 1 => {
+                let (mut table, mut default) = (Vec::new(), Vec::new());
+                for (keys, (_, run, _)) in keys.into_iter().zip(parts) {
+                    match keys {
+                        Some(keys) => table.push((keys, run)),
+                        // this arm takes every value, so the ones after it never run
+                        None => {
+                            default = run;
+                            break;
+                        }
+                    }
+                }
+                self.pre.push(ir::Stmt::Switch { on: on.unwrap_or_default(), arms: table, default });
+            }
             None => {
                 let mut chain: Vec<ir::Stmt> = Vec::new();
                 let last = parts.len().saturating_sub(1);
@@ -2072,6 +2114,28 @@ fn assigns_local(s: &h::Stmt, local: h::LocalId) -> bool {
         h::Stmt::Block(b) => block(b),
         h::Stmt::Expr(h::Expr { kind: h::ExprKind::Match { arms, .. }, .. }) => arms.iter().any(|a| block(&a.body)),
         _ => false,
+    }
+}
+
+/// The numbers an `int` pattern stands for; `None` when it takes every value.
+fn int_keys(p: &h::Pat) -> Option<Vec<i32>> {
+    match p {
+        h::Pat::Int(n) => Some(vec![*n]),
+        h::Pat::Or(alts) => alts.iter().map(int_keys).collect::<Option<Vec<_>>>().map(|k| k.concat()),
+        _ => None,
+    }
+}
+
+/// Whether evaluating the expression does nothing but look at values: no call, and no command that
+/// could change something or needs a macro.
+fn only_reads(e: &ir::Expr) -> bool {
+    use ir::Expr as E;
+    match e {
+        E::Int(_) | E::Bool(_) | E::Data(_) | E::Var(_) | E::Global(_) | E::Field(..) | E::Exists(..) | E::Len(..) | E::EntityExists(_) => true,
+        E::Unary(_, a) | E::ToInt(a) | E::ToData(a) => only_reads(a),
+        E::Binary(_, a, b) => only_reads(a) && only_reads(b),
+        E::PlayerScore { args, .. } => args.is_empty(),
+        E::Call(..) | E::EntityOf { .. } | E::NewEntity { .. } | E::Concat(_) | E::CommandSuccess { .. } => false,
     }
 }
 

@@ -87,8 +87,6 @@ why the text is not just `whole.frac`. The game stores exactly the digits it is 
   marker is left behind). A pack that uses it can run `forceload add 0 0` on load.
 * A decimal literal needs a type (`let x: NearDouble = 1.5;`) and at most 4 (or 6) digits; `1e5` is not
   supported.
-* Operators are method calls, so, like any call, they cannot appear inside `&&` or `||`
-  (`docs/lang/codegen.md`): put the comparison in a `bool` first.
 * Divide with `div_int`; dividing two decimals would need 64-bit intermediates.
 
 ## How operators work

@@ -165,8 +165,12 @@ pub fn lint_rules_for(root: &Path) -> lint::Rules {
 
 /// Parses and type-checks a project.
 pub fn check(entry: &Path) -> Result<Checked, CompileError> {
-    let (project, checked, ..) = load_and_check(entry)?;
-    Ok(Checked { functions: checked.hir.fns.iter().filter(|f| !f.std).count(), modules: project.modules.iter().filter(|m| !m.std).count(), warnings: checked.warnings, sources: project.sources })
+    let loaded = load_and_check(entry)?;
+    let (project, checked, ..) = &loaded;
+    let (functions, modules) = (checked.hir.fns.iter().filter(|f| !f.std).count(), project.modules.iter().filter(|m| !m.std).count());
+    // some limits only show when the commands are made, so make them (tests too) and drop them
+    let compiled = generate(loaded, &Options { tests: true, ..Options::default() })?;
+    Ok(Checked { functions, modules, warnings: compiled.warnings, sources: compiled.sources })
 }
 
 /// The `Slab.toml` of the project whose source root is `root` (`<project>/src`), and the project's
@@ -225,7 +229,10 @@ fn with_commas(n: u64) -> String {
 
 /// Compiles a project to a data pack. Settings come from the command line, then `Slab.toml`.
 pub fn compile(entry: &Path, opts: &Options) -> Result<Compiled, CompileError> {
-    let (project, checked, project_dir, manifest) = load_and_check(entry)?;
+    generate(load_and_check(entry)?, opts)
+}
+
+fn generate((project, checked, project_dir, manifest): Loaded, opts: &Options) -> Result<Compiled, CompileError> {
     let namespace = opts.namespace.clone().or_else(|| manifest.as_ref().map(Manifest::namespace)).unwrap_or_else(|| default_namespace(&project_dir));
     validate_namespace(&namespace).map_err(CompileError::Io)?;
     let target = match opts.minecraft.clone().or_else(|| manifest.as_ref().and_then(|m| m.minecraft.clone())) {
@@ -597,6 +604,59 @@ mod tests {
     fn backend_limits_have_clear_messages() {
         assert!(build_err("objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }").contains("score holder must be a selector or a string literal"));
         assert!(build_err("fn f() { tp(@s, ~, ^, ~); }").contains("cannot mix world"));
+    }
+
+    #[test]
+    fn a_match_on_numbers_jumps() {
+        let c = build_main("const B: int = 2; global g: int = 0; fn f(n: int) { match n { 1 => g = 10, B | 3 => g = 20, 7 => {}, _ => g = 30 } }");
+        assert_eq!(fn_text(&c, "t:f").trim(), "function t:f/b3");
+        assert_eq!(
+            fn_text(&c, "t:f/b3").lines().collect::<Vec<_>>(),
+            [
+                "execute if score #f.v_n t matches 1 run return run function t:f/b0",
+                "execute if score #f.v_n t matches 2..3 run return run function t:f/b1",
+                "execute if score #f.v_n t matches 7 run return 0",
+                "return run function t:f/b2"
+            ]
+        );
+        // an arm that returns leaves the function, not just the match
+        let c = build_main("fn f(n: int) -> int { match n { 1 => return 5, 2 => return 6, _ => {} } return 7; }");
+        assert!(fn_text(&c, "t:f").starts_with("execute if function t:f/b2 run return 1\n"), "{}", fn_text(&c, "t:f"));
+        // many arms are split into groups
+        let arms: String = (0..40).map(|i| format!("{i} => g = {i}, ")).collect();
+        let c = build_main(&format!("global g: int = 0; fn f(n: int) {{ match n {{ {arms} _ => g = 99 }} }}"));
+        let top = fn_text(&c, fn_text(&c, "t:f").trim().trim_start_matches("function "));
+        assert!(top.lines().count() <= 8 && top.lines().next().unwrap().contains("matches ..6 run return run function"), "{top}");
+    }
+
+    #[test]
+    fn and_or_branch_only_when_the_right_side_does_something() {
+        let c = build_main("fn h() -> bool { return true; } fn f(a: int) -> bool { return a > 1 && a < 5; } fn g(a: int) -> bool { return a > 1 && h(); }");
+        assert!(!fn_text(&c, "t:f").contains("function"), "{}", fn_text(&c, "t:f"));
+        let g = fn_text(&c, "t:g");
+        assert!(g.contains("execute store success score #g.v_both t if score #g.v_a t matches 2..\nexecute if score #g.v_both t matches 1 run function t:g/b0"), "{g}");
+        assert!(fn_text(&c, "t:g/b0").starts_with("function t:h\n"));
+    }
+
+    #[test]
+    fn a_branch_removes_its_own_locals() {
+        let c = build_main("fn f(n: int) { if n == 1 { let s = \"a\"; print(s); } let t = \"b\"; print(t); }");
+        assert!(fn_text(&c, "t:f/b0").ends_with("data remove storage t:vars f.v_s\n"));
+        assert!(!fn_text(&c, "t:f").contains("v_s") && fn_text(&c, "t:f").ends_with("data remove storage t:vars f.v_t\n"), "{}", fn_text(&c, "t:f"));
+        // an early return removes what exists by then
+        let c = build_main("fn f(n: int) { let a = \"a\"; if n == 1 { let s = a; print(s); return; } let t = \"b\"; print(t); }");
+        let b = fn_text(&c, "t:f/b0");
+        assert!(b.contains("remove storage t:vars f.v_s") && b.contains("remove storage t:vars f.v_a") && !b.contains("v_t") && !b.contains("_drop"), "{b}");
+        // in a loop the function cleans up, once
+        let c = build_main("fn f(n: int) { for i in 0..n { if i == 1 { let s = \"a\"; print(s); } } }");
+        assert!(fn_text(&c, "t:f").ends_with("data remove storage t:vars f.v_s\n"), "{}", fn_text(&c, "t:f"));
+    }
+
+    #[test]
+    fn check_reports_what_build_rejects() {
+        let d = Dir::new("checkbackend", &[("main.slab", "objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }")]);
+        let Err(e) = check(&d.0) else { panic!("expected an error") };
+        assert!(e.render().contains("score holder must be a selector or a string literal"), "{}", e.render());
     }
 
     #[test]
