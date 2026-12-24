@@ -56,4 +56,4 @@ The names are namespaces: the part of an id before the `:`.
 
 `src/gamedata/ids.txt` is part of the compiler. `tools/gamedata.py` writes it from the data generator and the data files of Mojang's servers. `src/ids.rs` is the check; it runs on the typed program, once for each version, for `slab check`, `slab build` and the editor.
 
-Every entity type, effect, particle, block, dimension and statistic in it was tried on a real server of each version (57,000 commands). The servers refused none except the particles without options, and those are in the data as well.
+Every entity type, effect, particle, block, dimension and statistic in it was tried on a real server of each version (55,000 commands). The servers refused none except the particles without options, and those are in the data as well.
