@@ -42,6 +42,28 @@ pub enum ItemKind {
     /// `objective kills = "playerKillCount";`
     Objective { name: Ident, criteria: Expr },
     Import(ImportDecl),
+    /// `selector near(radius) = @e[distance=..$radius];`: a selector with a name, pasted in where it is used.
+    Selector(SelectorDecl),
+    /// `macro heal(target, amount) { .. }`: statements pasted in where `heal!(..);` is written.
+    Macro(MacroDecl),
+}
+
+/// `selector name[(params)] = @e[..];`
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelectorDecl {
+    pub name: Ident,
+    pub params: Vec<Ident>,
+    pub lit: SelectorLit,
+    /// Where the selector is written (the `@e[..]`).
+    pub lit_span: Span,
+}
+
+/// `macro name(params) { body }`
+#[derive(Clone, Debug, PartialEq)]
+pub struct MacroDecl {
+    pub name: Ident,
+    pub params: Vec<Ident>,
+    pub body: Block,
 }
 
 /// `import a::b;`, `import a::b as c;`, `import a::b::{x, y};`, `import a::b::*;`
@@ -170,6 +192,8 @@ pub enum StmtKind {
     If { cond: Expr, then: Block, els: Option<Box<Else>> },
     /// `start name(args);`: launches a task.
     Start(Expr),
+    /// `name!(args);`: a use of a `macro`; replaced by its body before the program is checked.
+    MacroCall { name: Ident, args: Vec<Expr> },
     /// `if let pattern = value { .. } else { .. }`
     IfLet { pat: Pattern, value: Expr, then: Block, els: Option<Box<Else>> },
     While { cond: Expr, body: Block },

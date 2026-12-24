@@ -19,6 +19,15 @@ pub fn print(value: any)
 Show a message to every player with `tellraw`. It accepts any value; an f-string is shown
 part by part (numbers and text keep their natural form), so `print(f"hp = {hp}")` just works.
 
+### `random`
+
+```slab
+pub fn random(range: Range) -> int
+```
+
+A random whole number from a range: `random(1..=6)` rolls a die, `random(0..n)` gives 0 to
+`n - 1`. When the range turns out to be empty at run time, you get its first number.
+
 ### `Option`
 
 ```slab

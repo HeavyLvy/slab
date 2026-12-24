@@ -66,6 +66,9 @@
       "include": "#task-keywords"
     },
     {
+      "include": "#macro-call"
+    },
+    {
       "include": "#boolean-keywords"
     },
     {
@@ -112,7 +115,7 @@
     },
     "builtins": {
       "comment": "builtin functions in call position, longest names first",
-      "match": "(?:(?<=::)\\s*(?:run_command|assert_eq|setblock|particle|exists|summon|remove|assert|print|clear|kill|wait|fail|give|say|add|has|tp)|\\b(?:run_command|setblock|particle|exists|summon|print|kill|say|tp))\\b(?=\\s*\\()",
+      "match": "(?:(?<=::)\\s*(?:run_command|assert_eq|setblock|particle|random|exists|summon|remove|assert|print|clear|kill|wait|fail|give|say|add|has|tp)|\\b(?:run_command|setblock|particle|random|exists|summon|print|kill|say|tp))\\b(?=\\s*\\()",
       "name": "support.function.slab"
     },
     "call": {
@@ -284,6 +287,18 @@
       "match": "//.*$",
       "name": "comment.line.double-slash.slab"
     },
+    "macro-call": {
+      "captures": {
+        "1": {
+          "name": "entity.name.function.macro.slab"
+        },
+        "2": {
+          "name": "keyword.operator.macro.slab"
+        }
+      },
+      "comment": "name!( : the call of a macro",
+      "match": "\\b([A-Za-z_]\\w*)(!)(?=\\()"
+    },
     "modifier-keyword": {
       "match": "\\b(?:mut)\\b",
       "name": "storage.modifier.slab"
@@ -363,8 +378,8 @@
       "name": "constant.character.escape.slab"
     },
     "task-keywords": {
-      "comment": "task fn, and start before a task's name: contextual, not reserved",
-      "match": "\\b(?:task(?=\\s+fn\\b)|start(?=\\s+[A-Za-z_]))",
+      "comment": "task fn, start before a task's name, macro and selector before a name: contextual, not reserved",
+      "match": "\\b(?:task(?=\\s+fn\\b)|start(?=\\s+[A-Za-z_])|macro(?=\\s+[A-Za-z_]\\w*\\s*\\()|selector(?=\\s+[A-Za-z_]\\w*\\s*[=(]))",
       "name": "keyword.declaration.slab"
     }
   },

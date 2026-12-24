@@ -1,0 +1,39 @@
+// Named selectors and macros: pasted in where they are used (docs/guide/reuse.md).
+import std::*;
+import game::*;
+
+pub selector reuse_markers = @e[type=minecraft:marker, tag=reuse];
+
+pub selector reuse_tagged(t) = @e[type=minecraft:marker, tag=$t];
+
+pub macro reuse_tag(who, name) {
+    tag::add(who, name);
+}
+
+// the parameter `var` is pasted twice: it is not evaluated once
+pub macro reuse_bump(var, by) {
+    var += by;
+    var += by;
+}
+
+pub macro reuse_count_into(sel, var) {
+    for _e in sel {
+        var += 1;
+    }
+}
+
+// a macro may use a macro of this file that the caller never imported
+macro reuse_one(var) {
+    var += 1;
+}
+
+pub macro reuse_inc(var) {
+    reuse_one!(var);
+    reuse_one!(var);
+}
+
+// the `let` is inside the macro's own block: it does not leak into the caller
+pub macro reuse_scope() {
+    let mut scoped = 99;
+    scoped += 1;
+}

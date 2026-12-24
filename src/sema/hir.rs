@@ -180,7 +180,17 @@ pub enum FormatPart {
 pub enum MethodKind {
     ListPush,
     ListLen,
+    /// `xs.pop() -> Option<T>`: takes the last element out.
+    ListPop,
+    /// `xs.remove(i) -> Option<T>`: takes the element at an index out.
+    ListRemove,
+    /// `xs.insert(i, value)`: the arguments are the index and the value.
+    ListInsert,
+    /// `xs.extend(other)`
+    ListExtend,
     StrLen,
+    /// `s.parse_int() -> Option<int>`
+    StrParseInt,
     /// A method of the standard library the compiler implements (`option.unwrap`,
     /// `result.is_ok`, ...); the code generator matches on the id.
     Intrinsic(&'static str),
@@ -226,6 +236,8 @@ pub enum ExprKind {
     Method { kind: MethodKind, recv: Box<Expr>, args: Vec<Expr> },
     Field { base: Box<Expr>, index: usize, name: String },
     Index { base: Box<Expr>, index: Box<Expr> },
+    /// `text[start..end]`: a part of a string.
+    Slice { base: Box<Expr>, start: Option<Box<Expr>>, end: Option<Box<Expr>>, inclusive: bool },
     /// `objective[holder]`: a scoreboard score (an lvalue).
     Score { objective: ObjectiveId, holder: Box<Expr> },
     /// `match` (and `if let`, as a two-arm match). The arms are tried in order and the first
@@ -285,6 +297,10 @@ impl Expr {
                 f(base);
                 f(index);
             }
+            ExprKind::Slice { base, start, end, .. } => {
+                f(base);
+                start.iter().chain(end).for_each(|e| f(e));
+            }
             ExprKind::Match { scrut, .. } => f(scrut),
             ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Unit | ExprKind::Nbt(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Rel { .. } | ExprKind::Error => {}
         }
@@ -316,6 +332,10 @@ impl Expr {
             ExprKind::Index { base, index } => {
                 base.calls(out);
                 index.calls(out);
+            }
+            ExprKind::Slice { base, start, end, .. } => {
+                base.calls(out);
+                start.iter().chain(end).for_each(|e| e.calls(out));
             }
             ExprKind::Match { scrut, arms } => {
                 scrut.calls(out);

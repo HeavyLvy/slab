@@ -502,6 +502,20 @@ fn hover_explains_keywords_attributes_and_literals() {
 }
 
 #[test]
+fn completion_of_list_and_string_methods() {
+    let d = Dir::new("collcomp", &[("main.slab", "")]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("main.slab"));
+    let mut labels = |line: &str| {
+        let src = format!("fn f() {{\n    let mut xs = [1];\n    let s = \"a\";\n    {line}\n}}\n");
+        ws.open(&uri, &src, 1);
+        completion::completions(&ws, &uri, src.find(line).unwrap() + line.len()).unwrap().into_iter().map(|i| i.label).collect::<Vec<_>>()
+    };
+    assert_eq!(labels("xs."), ["push", "pop", "remove", "insert", "extend", "len"]);
+    assert_eq!(labels("s."), ["len", "parse_int"]);
+}
+
+#[test]
 fn completion_after_a_type_name_lists_variants_and_functions() {
     let d = Dir::new("typecomp", &[("main.slab", "")]);
     let mut ws = Workspace::default();
@@ -594,4 +608,23 @@ fn formatting_replaces_the_document_and_leaves_formatted_or_broken_code_alone() 
     assert_eq!((range.start.line, range.start.character, range.end.line, range.end.character), (0, 0, 3, 0));
     assert!(slab_lsp::format::edit(&new_text, &LineIndex::new(&new_text), Enc::Utf16).is_none());
     assert!(slab_lsp::format::edit("fn f( {", &LineIndex::new("fn f( {"), Enc::Utf16).is_none());
+}
+
+#[test]
+fn selectors_and_macros_check_cleanly_and_show_in_the_outline() {
+    let text = "import std::*;\nimport game::*;\nselector near(r) = @e[distance=..$r];\nmacro heal(who, n) {\n    effect::give(who, \"minecraft:regeneration\", n);\n}\n#[load]\nfn boot() {\n    kill(near(5));\n    heal!(@s, 4);\n}\n";
+    let d = Dir::new("reuse", &[("main.slab", text)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("main.slab"));
+    let publishes = ws.open(&uri, text, 1);
+    let messages: Vec<String> = publishes[0].diagnostics.iter().map(|x| x.message.clone()).collect();
+    assert!(messages.is_empty(), "{messages:?}");
+    let (state, _doc, module) = ws.locate(&uri).expect("located");
+    let names: Vec<String> = symbols::document_symbols(state, module.unwrap(), Enc::Utf16).iter().map(|s| s.name.clone()).collect();
+    assert!(names.contains(&"near".to_owned()) && names.contains(&"heal!".to_owned()) && names.contains(&"boot".to_owned()), "{names:?}");
+
+    // a mistake in a macro call is reported on the call
+    let bad = text.replace("heal!(@s, 4);", "heal!(@s);");
+    let publishes = ws.change(&uri, &bad, 2);
+    assert!(publishes[0].diagnostics.iter().any(|x| x.message.contains("macro `heal!` takes 2 arguments")), "{:?}", publishes[0].diagnostics.iter().map(|x| x.message.clone()).collect::<Vec<_>>());
 }

@@ -148,23 +148,18 @@ fn let_inference_and_annotations() {
 }
 
 #[test]
-fn shadowing_uses_the_outer_value_in_the_initialiser() {
-    let c = ok("fn f() -> int { let x = 1; { let x = x + 1; print(x); } return x; }");
-    let f = &c.hir.fns[0];
-    assert_eq!(f.locals.len(), 2);
-    match &f.body.stmts[1] {
-        Stmt::Block(b) => match &b.stmts[0] {
-            Stmt::Let { local, init } => {
-                assert_eq!(local.0, 1);
-                match &init.kind {
-                    ExprKind::Binary { lhs, .. } => assert!(matches!(lhs.kind, ExprKind::Local(LocalId(0)))),
-                    other => panic!("{other:?}"),
-                }
-            }
-            other => panic!("{other:?}"),
-        },
-        other => panic!("{other:?}"),
-    }
+fn a_name_is_never_declared_twice_where_it_is_visible() {
+    // the same block, an enclosing block, a parameter
+    one_error("fn f() { let x = 1; let x = 2; print(x); }", "`x` is already declared in this function");
+    one_error("fn f() { let x = 1; { let x = 2; print(x); } print(x); }", "`x` is already declared");
+    one_error("fn f(a: int) { let a = 2; print(a); }", "`a` is already declared");
+    one_error("fn f() { let i = 1; for i in 0..3 { print(i); } print(i); }", "`i` is already declared");
+    one_error("fn f(o: Option<int>) { let v = 1; if let Some(v) = o { print(v); } print(v); }", "`v` is already declared");
+    // an item of the module
+    one_error("global kills: int = 0; fn f() { let kills = 1; print(kills); }", "`kills` is already the name of an item");
+    one_error("fn helper() {} fn f(helper: int) { print(helper); }", "`helper` is already the name of an item");
+    // different blocks next to each other are different scopes
+    ok("fn f() { { let x = 1; print(x); } { let x = 2; print(x); } for i in 0..2 { print(i); } for i in 0..2 { print(i); } }");
 }
 
 #[test]
@@ -485,9 +480,24 @@ fn lists_and_methods() {
     one_error(&in_fn("let xs = [1, \"a\"]; print(xs);"), "expected `int`, found `str`");
     one_error(&in_fn("let xs = [1]; print(xs[\"a\"]);"), "expected `int`, found `str`");
     one_error(&in_fn("let x = 1; print(x[0]);"), "cannot index into `int`");
-    one_error(&in_fn("let xs = [1]; xs.pop();"), "has no method `pop`");
+    ok(&in_fn("let mut xs = [1]; let a: Option<int> = xs.pop(); let b = xs.remove(0).unwrap_or(1); xs.pop(); xs.insert(0, b); xs.extend([2]); print(a.is_some());"));
+    one_error(&in_fn("let xs = [1]; xs.pop();"), "it is not mutable");
+    one_error(&in_fn("let mut xs = [1]; xs.insert(-1, 2);"), "takes an index from 0");
+    one_error(&in_fn("let mut xs = [1]; xs.extend([\"a\"]);"), "expected `int`, found `str`");
+    one_error(&in_fn("let mut xs = [1]; xs.shuffle();"), "has no method `shuffle`");
     one_error(&in_fn("let mut xs = [1]; xs.push(1, 2);"), "method `push` takes 1 argument but 2 were supplied");
     one_error(&in_fn("let xs = [1]; print(xs.len);"), "has no field `len`");
+}
+
+#[test]
+fn slices_numbers_and_random() {
+    ok(&in_fn("let s = \"hello\"; let n = 2; print(s[0..1] + s[1..] + s[..n] + s[-2..] + s[n..=n + 1]); print(s.parse_int().unwrap_or(0) + random(1..=6) + random(0..n));"));
+    one_error(&in_fn("print(\"abc\"[2..1]);"), "this range is empty");
+    one_error(&in_fn("print([1, 2][0..1]);"), "only a `str` can be cut");
+    one_error(&in_fn("print(\"abc\"[\"a\"..]);"), "expected `int`, found `str`");
+    one_error(&in_fn("print(random(6));"), "expected a range of numbers");
+    one_error(&in_fn("print(random(3..3));"), "this range is empty");
+    one_error(&in_fn("print(random(0..=2147483647));"), "this range is too large");
 }
 
 // ------------------------------------------------------- selectors and builtins
@@ -513,7 +523,7 @@ fn selectors_are_validated_and_typed() {
 #[test]
 fn selector_options_can_use_variables() {
     // the values of the `$name` parts become expressions of the selector
-    let c = ok(&in_fn("let t = \"x\"; let r = 3; kill(@e[tag=$t, distance=..${r * 2}, limit=$r]);"));
+    let c = ok(&in_fn("let name = \"x\"; let r = 3; kill(@e[tag=$name, distance=..${r * 2}, limit=$r]);"));
     let found = c.hir.fns[0].body.stmts.iter().find_map(|s| match s {
         Stmt::Expr(Expr { kind: ExprKind::Builtin { args, .. }, .. }) => match &args[0].kind {
             ExprKind::Selector(sel, holes) => Some((sel.to_string(), holes.iter().map(|h| h.ty.clone()).collect::<Vec<_>>())),
@@ -531,7 +541,7 @@ fn selector_options_can_use_variables() {
     one_error(&in_fn("let r = 1; kill(@e[sort=$r]);"), "cannot take a variable");
     // a limit chosen at run time is not provably one entity
     one_error(&in_fn("let n = 1; let e: Entity = @e[limit=$n];"), "can match several entities");
-    ok(&in_fn("let t = \"a\"; let e: Entity = @e[tag=$t, limit=1]; print(e);"));
+    ok(&in_fn("let tg = \"a\"; let e: Entity = @e[tag=$tg, limit=1]; print(e);"));
 }
 
 #[test]
@@ -824,7 +834,7 @@ fn f_strings_are_text_for_print() {
     // a hole is any storable expression, including calls
     ok("fn g() -> int { return 1; } fn f() { print(f\"{g()}\"); }");
     // an f-string is a string: it can be stored, joined and passed to string arguments
-    ok(&in_fn("let n = 1; let t = f\"a{n}\"; say(t); say(f\"a{n}\" + \"!\");"));
+    ok(&in_fn("let n = 1; let msg = f\"a{n}\"; say(msg); say(f\"a{n}\" + \"!\");"));
     one_error("fn g() {} fn f() { print(f\"{g()}\"); }", "cannot format a value of type `()`");
     one_error(&in_fn("print(f\"{@a}\");"), "cannot format a value of type `selector`");
     one_error(&in_fn("print(f\"{nope}\");"), "cannot find `nope`");

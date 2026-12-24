@@ -235,7 +235,7 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
             let inputs: Vec<ModuleInput> =
                 project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
             let t = sema::check_modules_tolerant(&inputs);
-            let naming = if slab::compile::naming_enabled(&project.root) { slab::compile::naming_warnings(&project) } else { Vec::new() };
+            let naming = slab::compile::lint_warnings(&project, &slab::compile::lint_rules_for(&project.root));
             let modules = project
                 .modules
                 .into_iter()

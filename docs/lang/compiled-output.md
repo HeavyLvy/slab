@@ -286,6 +286,31 @@ tellraw @a {text:"",extra:[{nbt:"f.v_name",storage:"demo:vars"}," has ",{score:{
 data remove storage demo:vars f.v_name
 ```
 
+A slice starts as an empty string and lets the game cut the piece out. When the range may reach past the end, a second command takes what is there:
+
+```slab show=f,f/b0
+global line: str = "";
+
+fn f() {
+    let first = line[0..1];
+    let start = line[0..20];
+}
+```
+```mcfunction
+# function demo:f
+data modify storage demo:vars f.v_cut set value ""
+data modify storage demo:vars f.v_cut set string storage demo:globals line 0 1
+data modify storage demo:vars f.v_first set from storage demo:vars f.v_cut
+data modify storage demo:vars f.v_cut_2 set value ""
+execute store success score #f.v_ok demo run data modify storage demo:vars f.v_cut_2 set string storage demo:globals line 0 20
+execute if score #f.v_ok demo matches 0 run function demo:f/b0
+data modify storage demo:vars f.v_start set from storage demo:vars f.v_cut_2
+function demo:f/_drop
+
+# function demo:f/b0
+data modify storage demo:vars f.v_cut_2 set string storage demo:globals line 0
+```
+
 ## Lists and structs
 
 Lists and structs are NBT in storage. Literals made only of constants are a single `data modify ... set value`.
@@ -329,6 +354,41 @@ return 1
 
 # function demo:f/m0
 $data modify storage demo:vars f.v_tmp set from storage demo:vars f.v_xs[$(h0)]
+```
+
+Taking an element out is `data remove`. When the element is used, it is copied into an `Option` first:
+
+```slab show=f,g,g/b0
+global xs: list<int> = [];
+
+fn f() {
+    xs.pop();
+    xs.insert(0, 5);
+    xs.extend([1, 2]);
+}
+
+fn g() {
+    let last = xs.pop();
+}
+```
+```mcfunction
+# function demo:f
+data remove storage demo:globals xs[-1]
+data modify storage demo:globals xs insert 0 value 5
+data modify storage demo:vars f.v_tmp set value [1,2]
+data modify storage demo:globals xs append from storage demo:vars f.v_tmp[]
+data remove storage demo:vars f.v_tmp
+
+# function demo:g
+data modify storage demo:vars g.v_opt set value {t:0}
+data modify storage demo:vars g.v_opt.f0 set from storage demo:globals xs[-1]
+execute if data storage demo:vars g.v_opt.f0 run function demo:g/b0
+data modify storage demo:vars g.v_last set from storage demo:vars g.v_opt
+function demo:g/_drop
+
+# function demo:g/b0
+data modify storage demo:vars g.v_opt.t set value 1
+data remove storage demo:globals xs[-1]
 ```
 
 ## Enums
@@ -781,20 +841,20 @@ data remove storage demo:macro h0
 `$name` and `${expression}` in a selector option are macro holes too:
 
 ```slab show=f,f/m0
-fn f(tag: str, r: int) {
-    kill(@e[tag=$tag, distance=..${r * 2}]);
+fn f(who: str, r: int) {
+    kill(@e[tag=$who, distance=..${r * 2}]);
 }
 ```
 ```mcfunction
 # function demo:f
 scoreboard players operation #f.v_hv demo = #f.v_r demo
 scoreboard players operation #f.v_hv demo *= #c_2 demo
-data modify storage demo:macro h0 set from storage demo:vars f.v_tag
+data modify storage demo:macro h0 set from storage demo:vars f.v_who
 execute store result storage demo:macro h1 int 1 run scoreboard players get #f.v_hv demo
 function demo:f/m0 with storage demo:macro
 data remove storage demo:macro h0
 data remove storage demo:macro h1
-data remove storage demo:vars f.v_tag
+data remove storage demo:vars f.v_who
 
 # function demo:f/m0
 $kill @e[tag=$(h0),distance=..$(h1)]

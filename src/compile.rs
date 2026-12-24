@@ -132,27 +132,35 @@ fn load_and_check(entry: &Path) -> Result<Loaded, CompileError> {
     // a mistake in Slab.toml is reported even when only checking
     let (project_dir, manifest) = project_manifest(&project.root)?;
     let inputs: Vec<ModuleInput> = project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
-    let mut naming = if manifest.as_ref().and_then(|m| m.naming).unwrap_or(true) { naming_warnings(&project) } else { Vec::new() };
+    let mut lints = lint_warnings(&project, &lint_rules(&project_dir, manifest.as_ref()));
     match sema::check_modules(&inputs) {
         Ok(mut checked) => {
-            checked.warnings.append(&mut naming);
+            checked.warnings.append(&mut lints);
             Ok((project, checked, project_dir, manifest))
         }
         Err(mut report) => {
-            report.warnings.append(&mut naming);
+            report.warnings.append(&mut lints);
             Err(CompileError::Source { sources: project.sources, errors: report.errors, warnings: report.warnings })
         }
     }
 }
 
-/// The naming warnings of the project's own modules (not the library's).
-pub fn naming_warnings(project: &project::Project) -> Vec<Diagnostic> {
-    project.modules.iter().filter(|m| !m.std).flat_map(|m| lint::naming(&m.program, m.file)).collect()
+/// The style warnings of the project's own modules (not the library's).
+pub fn lint_warnings(project: &project::Project, rules: &lint::Rules) -> Vec<Diagnostic> {
+    project.modules.iter().filter(|m| !m.std).flat_map(|m| lint::warnings(&m.program, m.file, rules)).collect()
 }
 
-/// Whether `Slab.toml` (looked for from the source root `root`) leaves the naming warnings on.
-pub fn naming_enabled(root: &Path) -> bool {
-    project_manifest(root).ok().and_then(|(_, m)| m).and_then(|m| m.naming).unwrap_or(true)
+fn lint_rules(project_dir: &Path, manifest: Option<&Manifest>) -> lint::Rules {
+    let namespace = manifest.map_or_else(|| default_namespace(project_dir), Manifest::namespace);
+    lint::Rules { naming: manifest.and_then(|m| m.naming).unwrap_or(true), own_storage: manifest.and_then(|m| m.own_storage).unwrap_or(true).then_some(namespace) }
+}
+
+/// The warnings `[lint]` in `Slab.toml` (looked for from the source root `root`) leaves on.
+pub fn lint_rules_for(root: &Path) -> lint::Rules {
+    match project_manifest(root) {
+        Ok((dir, manifest)) => lint_rules(&dir, manifest.as_ref()),
+        Err(_) => lint_rules(root, None),
+    }
 }
 
 /// Parses and type-checks a project.
@@ -440,6 +448,65 @@ mod tests {
         assert!(err("#[test] fn t1() { wait(0); }").contains("from 1 to 1000000"));
     }
 
+    fn project_err(files: &[(&str, &str)]) -> String {
+        let d = Dir::new("pe", files);
+        match compile(&d.0, &Options { namespace: Some("t".into()), ..Options::default() }) {
+            Ok(_) => panic!("expected an error"),
+            Err(e) => e.render(),
+        }
+    }
+
+    #[test]
+    fn named_selectors_are_pasted_in_where_they_are_used() {
+        let c = build_main("selector guards = @e[tag=guard]; selector near(r) = @e[tag=guard, distance=..$r]; fn f(n: int) { kill(guards); kill(near(n * 2)); as near(5) { say(\"hi\"); } } #[load] fn boot() { f(1); }");
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("kill @e[tag=guard]"), "{all}");
+        assert!(all.contains("kill @e[tag=guard,distance=..$(h0)]"), "{all}");
+        assert!(all.contains("execute as @e[tag=guard,distance=..5] run"), "{all}");
+        // no two names alike: a variable cannot be named like a selector
+        let msg = build_err("selector guards = @e[tag=guard]; #[load] fn boot() { let guards = 4; print(guards); }");
+        assert!(msg.contains("`guards` is already the name of a selector"), "{msg}");
+    }
+
+    #[test]
+    fn macros_are_pasted_in_with_their_arguments_in_a_block_of_their_own() {
+        let c = build_main("global n: int = 0; macro twice(var, by) { let each = by; var += each; var += each; } #[load] fn boot() { let step = 7; twice!(n, 3); n += step; let each = 1; n += each; }");
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        // the macro's `each` is its own variable, gone after the call: the caller can use the name again
+        assert!(all.contains("scoreboard players add #g.n t 3") || all.matches("#g.n").count() >= 3, "{all}");
+        // across modules: names in a macro mean what they mean where it was written
+        let c = build(&[
+            ("main.slab", &format!("{PRELUDE}import util::{{shout}}; #[load] fn boot() {{ shout!(\"hi\"); }}")),
+            ("util.slab", "import std::*; import game::*; macro say_it(m) { say(m); } pub macro shout(m) { say_it!(m); }"),
+        ]);
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("say hi"), "{all}");
+    }
+
+    #[test]
+    fn selector_and_macro_mistakes_are_reported_at_the_call() {
+        assert!(build_err("macro m(a) { say(a); } #[load] fn boot() { m!(); }").contains("macro `m!` takes 1 argument, but 0 were given"));
+        assert!(build_err("#[load] fn boot() { nope!(1); }").contains("unknown macro"));
+        assert!(build_err("macro m(a) { say(a); } #[load] fn boot() { nope!(1); }").contains("unknown macro `nope!`"));
+        assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near()); }").contains("selector `near` takes 1 argument, but 0 were given"));
+        assert!(build_err("selector near(r) = @e[distance=..$r]; #[load] fn boot() { kill(near); }").contains("selector `near` takes 1 argument"));
+        assert!(build_err("macro m() { m!(); } #[load] fn boot() { m!(); }").contains("expanded too deeply"));
+        // no two names alike
+        assert!(build_err("macro m() { let x = 1; print(x); } #[load] fn boot() { let x = 2; m!(); print(x); }").contains("`x` is already declared in this function"));
+        assert!(build_err("macro m(f) { } fn f() { } #[load] fn boot() { }").contains("already the name of an item"));
+        assert!(build_err("selector s(a) = @e[tag=$a]; macro s2() { let s = 1; print(s); } #[load] fn boot() { }").contains("already the name of an item or a macro or selector"));
+        assert!(build_err("selector near = @e; macro near() { } #[load] fn boot() { }").contains("`near` is declared twice"));
+        assert!(build_err("macro m(a, a) { } #[load] fn boot() { }").contains("declared twice"));
+        assert!(build_err("macro f() { } fn f() { } #[load] fn boot() { }").contains("same name as another item"));
+        assert!(build_err("selector s = @e; selector s = @a; #[load] fn boot() { }").contains("`s` is declared twice"));
+        // a mistake in the pasted code shows where it was pasted
+        let msg = build_err("macro bad(x) { let y: int = \"no\"; } #[load] fn boot() { bad!(1); }");
+        assert!(msg.contains("main.slab:1") && msg.contains("expected"), "{msg}");
+        // a private macro is not shared
+        let msg = project_err(&[("main.slab", "import std::*; import util::{hidden}; #[load] fn boot() { hidden!(); }"), ("util.slab", "macro hidden() { }")]);
+        assert!(msg.contains("private to `util`"), "{msg}");
+    }
+
     #[test]
     fn break_and_continue_become_guarded_flags() {
         let c = build_main("fn f() { let mut s = 0; for i in 0..10 { if i == 3 { continue; } if i == 7 { break; } s += i; } print(s); }");
@@ -528,9 +595,54 @@ mod tests {
 
     #[test]
     fn backend_limits_have_clear_messages() {
-        assert!(build_err("fn f(i: int) { let mut x = [[1]]; x[i].push(2); }").contains("variable index"));
         assert!(build_err("objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }").contains("score holder must be a selector or a string literal"));
         assert!(build_err("fn f() { tp(@s, ~, ^, ~); }").contains("cannot mix world"));
+    }
+
+    #[test]
+    fn list_methods_are_one_command_when_the_result_is_not_used() {
+        let c = build_main("global xs: list<int> = []; fn f() { xs.pop(); xs.remove(0); xs.insert(1, 5); xs.extend(xs); }");
+        assert_eq!(
+            fn_text(&c, "t:f").lines().collect::<Vec<_>>(),
+            ["data remove storage t:globals xs[-1]", "data remove storage t:globals xs[0]", "data modify storage t:globals xs insert 1 value 5", "data modify storage t:globals xs append from storage t:globals xs[]"]
+        );
+        // used: the element is copied, and only removed when there was one
+        let c = build_main("global xs: list<int> = []; fn f() -> int { return xs.pop().unwrap_or(0); }");
+        let f = fn_text(&c, "t:f");
+        assert!(f.contains("data modify storage t:vars f.v_opt.f0 set from storage t:globals xs[-1]\nexecute if data storage t:vars f.v_opt.f0 run function t:f/b0"), "{f}");
+        assert!(fn_text(&c, "t:f/b0").contains("data remove storage t:globals xs[-1]"));
+    }
+
+    #[test]
+    fn a_list_chosen_by_a_variable_index_is_changed_in_place() {
+        let c = build_main("global xs: list<list<int>> = []; fn f(i: int) { xs[i].push(2); xs[i].pop(); xs[i].insert(i, 3); xs[i].extend([4]); }");
+        assert_eq!(fn_text(&c, "t:f/m0").trim(), "$data modify storage t:globals xs[$(h0)] append value 2");
+        assert_eq!(fn_text(&c, "t:f/m1").trim(), "$data remove storage t:globals xs[$(h0)][-1]");
+        assert_eq!(fn_text(&c, "t:f/m2").trim(), "$data modify storage t:globals xs[$(h0)] insert $(h1) value 3");
+        assert_eq!(fn_text(&c, "t:f/m3").trim(), "$data modify storage t:globals xs[$(h0)] append from storage t:vars f.v_tmp[]");
+    }
+
+    #[test]
+    fn a_slice_only_checks_its_range_when_it_can_miss() {
+        // one character, or everything after an index: a failure means there is nothing to take
+        for (range, args) in [("0..1", "0 1"), ("2..", "2"), ("0..-1", "0 -1"), ("1..=-1", "1")] {
+            let c = build_main(&format!("global s: str = \"\"; global c: str = \"\"; fn f() {{ c = s[{range}]; }}"));
+            let f = fn_text(&c, "t:f");
+            assert!(f.contains(&format!("set value \"\"\ndata modify storage t:vars f.v_cut set string storage t:globals s {args}\n")), "{range}: {f}");
+            assert!(!f.contains("execute"), "{range}: {f}");
+        }
+        let c = build_main("global s: str = \"\"; global c: str = \"\"; fn f() { c = s[1..9]; }");
+        assert!(fn_text(&c, "t:f").contains("execute if score #f.v_ok t matches 0 run function t:f/b0"));
+        assert_eq!(fn_text(&c, "t:f/b0").trim(), "data modify storage t:vars f.v_cut set string storage t:globals s 1");
+    }
+
+    #[test]
+    fn random_and_parse_int() {
+        let c = build_main("fn f() -> int { return random(1..7); } fn g(s: str) -> int { return s.parse_int().unwrap_or(0); } fn h(n: int) -> int { return random(n..=n); }");
+        assert!(fn_text(&c, "t:f").contains("run random value 1..6"));
+        assert_eq!(fn_text(&c, "t:g/m0").trim(), "$return run scoreboard players set #slab.parse t $(h0)");
+        // the game refuses a range of one number, so the first number is the fallback
+        assert_eq!(fn_text(&c, "t:h/b0").trim(), "scoreboard players operation #h.v_val t = #h.v_n t");
     }
 
     #[test]
@@ -1079,10 +1191,10 @@ mod tests {
 
     #[test]
     fn backend_limits_are_reported_with_spans() {
-        let d = Dir::new("limit", &[("main.slab", "fn f(i: int) { let mut xs = [[1], [2]]; xs[i].push(3); }")]);
+        let d = Dir::new("limit", &[("main.slab", "objective o = \"dummy\"; fn f(n: str) { o[n] = 1; }")]);
         let Err(e) = compile(&d.0, &Options::default()) else { panic!() };
         let text = e.render();
-        assert!(text.contains("cannot `push` to a list chosen by a variable index"), "{text}");
+        assert!(text.contains("score holder must be a selector or a string literal"), "{text}");
         assert!(text.contains("main.slab:1:"), "{text}");
     }
 

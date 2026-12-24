@@ -26,12 +26,16 @@ pub enum BParam {
     Selector,
     /// An integer expression or a relative coordinate (`~`, `^2`).
     Coord,
+    /// A range of integers, `1..=6` or `0..n`. It reaches the code generator as two arguments, the
+    /// first and the last number of the range.
+    Range,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BRet {
     Unit,
     Bool,
+    Int,
     /// A handle to the entity the builtin created (`summon`).
     Entity,
     /// `Result<int, ()>`: the integer result of a command, or an error when it failed.
@@ -43,6 +47,7 @@ impl BRet {
         match self {
             BRet::Unit => Ty::Unit,
             BRet::Bool => Ty::Bool,
+            BRet::Int => Ty::Int,
             BRet::Entity => Ty::Entity,
             // needs the `Result` enum of the standard library: see `Checker::intrinsic_ret`
             BRet::CommandResult => Ty::Error,
@@ -67,6 +72,7 @@ pub const IDS: &[&str] = &[
     "run_command",
     "particle",
     "wait",
+    "random",
 ];
 
 /// The intrinsic *methods* (`impl<T> Option<T> { #[intrinsic("option.unwrap")] fn unwrap(self) -> T; }`)
@@ -131,6 +137,7 @@ impl BParam {
             BParam::Int => "int",
             BParam::Selector => "target",
             BParam::Coord => "coord",
+            BParam::Range => "range",
         }
     }
 
@@ -146,6 +153,7 @@ impl BParam {
             ("int", false) => BParam::Int,
             ("int", true) => BParam::ConstInt,
             ("Num", false) => BParam::ConstNum,
+            ("Range", false) => BParam::Range,
             _ => return None,
         })
     }

@@ -794,6 +794,58 @@
   "expect": "has 12 [e2e]"
  },
  {
+  "cmd": "scoreboard players get #g.r_reuse_sel e2e",
+  "expect": "has 3 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_param e2e",
+  "expect": "has 1 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_bump e2e",
+  "expect": "has 10 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_count e2e",
+  "expect": "has 3 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_inc e2e",
+  "expect": "has 2 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_scope e2e",
+  "expect": "has 1 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_reuse_tag e2e",
+  "expect": "has 1 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_coll_list e2e",
+  "expect": "has 91347 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_coll_taken e2e",
+  "expect": "has 28 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_coll_nested e2e",
+  "expect": "has 21 [e2e]"
+ },
+ {
+  "cmd": "data get storage e2e:globals r_coll_text",
+  "expect": "\"sblab\""
+ },
+ {
+  "cmd": "scoreboard players get #g.r_coll_number e2e",
+  "expect": "has -41 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_coll_random e2e",
+  "expect": "has 6 [e2e]"
+ },
+ {
   "cmd": "scoreboard players get #g.r_pos_x e2e",
   "expect": "has 5 [e2e]"
  },

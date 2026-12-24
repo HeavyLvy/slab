@@ -5,6 +5,7 @@ import game::*;
 import mathx;
 import maps::arena;
 import mathx::{Pair, square};
+import reuse::{reuse_bump, reuse_count_into, reuse_inc, reuse_markers, reuse_scope, reuse_tag, reuse_tagged};
 
 objective pts = "dummy";
 
@@ -117,6 +118,19 @@ global r_impl_res_or: int = 0;
 global r_impl_res_conv: int = 0;
 global r_impl_unwrap_none: int = 9;
 global r_impl_unwrap_some: int = 0;
+global r_reuse_sel: int = 0;
+global r_reuse_param: int = 0;
+global r_reuse_bump: int = 0;
+global r_reuse_count: int = 0;
+global r_reuse_inc: int = 0;
+global r_reuse_scope: int = 0;
+global r_reuse_tag: int = 0;
+global r_coll_list: int = 0;
+global r_coll_taken: int = 0;
+global r_coll_nested: int = 0;
+global r_coll_text: str = "";
+global r_coll_number: int = 0;
+global r_coll_random: int = 0;
 global r_pos_x: int = 0;
 global r_pos_y: int = 0;
 global r_pos_z: int = 0;
@@ -325,11 +339,11 @@ fn run_all() {
     // data parameters survive recursion
     r_recur_data = count_chars(3, "ab");
 
-    // shadowing
+    // an inner block has its own variables (and, since no two names are alike, its own names)
     let sh = 1;
     {
-        let sh = sh + 1;
-        r_shadow = sh;
+        let inner = sh + 1;
+        r_shadow = inner;
     }
     r_shadow = r_shadow * 10 + sh;
 
@@ -414,6 +428,61 @@ fn tenth() {
 }
 
 // Not an entry point: the harness runs it with `/function e2e:world_test`.
+// Named selectors and macros (reuse.slab): pasted in, so the markers are found by the selector item
+// and the macros change the variables of this function.
+fn reuse_test() {
+    let a = summon("minecraft:marker", 1, 90, 1);
+    let b = summon("minecraft:marker", 2, 90, 1);
+    let c = summon("minecraft:marker", 3, 90, 1);
+    reuse_tag!(a, "reuse");
+    reuse_tag!(b, "reuse");
+    reuse_tag!(c, "reuse");
+    reuse_tag!(c, "reuse_c");
+    let mut n = 0;
+    for _m in reuse_markers {
+        n += 1;
+    }
+    r_reuse_sel = n;
+    let mut only_c = 0;
+    for _m in reuse_tagged("reuse_c") {
+        only_c += 1;
+    }
+    r_reuse_param = only_c;
+    reuse_bump!(r_reuse_bump, 5);
+    reuse_count_into!(reuse_markers, r_reuse_count);
+    reuse_inc!(r_reuse_inc);
+    reuse_scope!();
+    // the macro's own variable is gone after the call: the name is free again
+    let scoped = 1;
+    r_reuse_scope = scoped;
+    if exists(reuse_tagged("reuse_c")) { r_reuse_tag = 1; }
+}
+
+// Taking elements out of lists and cutting strings: each result is spelled as one number or text.
+fn collection_test() {
+    let mut xs = [1, 2, 3, 4, 5];
+    xs.pop();                                        // 1 2 3 4
+    let two = xs.remove(1).unwrap_or(0);             // 1 3 4
+    xs.insert(0, 9);                                 // 9 1 3 4
+    xs.extend([7, 8]);                               // 9 1 3 4 7 8
+    let last = xs.pop().unwrap_or(0);                // 9 1 3 4 7
+    let mut spelled = 0;
+    for x in xs { spelled = spelled * 10 + x; }
+    r_coll_list = spelled;
+    r_coll_taken = two * 10 + last;
+    let mut rows = [[1], [2]];
+    let row = 1;
+    rows[row].push(3);
+    r_coll_nested = rows[1].len() * 10 + rows[0].len();
+    let word = "slab";
+    let far = 99;
+    r_coll_text = word[0..1] + word[-1..] + word[1..far] + word[far..];
+    r_coll_number = "-41".parse_int().unwrap_or(0);
+    let roll = random(1..=6);
+    r_coll_random = random(5..=5);
+    if roll >= 1 && roll <= 6 { r_coll_random += 1; }
+}
+
 fn world_test() {
     // explicit coordinates: the console runs at the world spawn, which differs per world, so
     // "here" may not be in the chunk the harness force-loads (chunk 0 0)
@@ -445,10 +514,12 @@ fn world_test() {
     }
 
     entity_test();
+    reuse_test();
     double_world_test();
     motion_world_test();
     start marker_ring(summon("minecraft:marker", 8, 80, 8), 200);
     string_test();
+    collection_test();
     selector_test();
     equality_test();
     enum_test();
@@ -969,13 +1040,13 @@ fn match_test() {
         Ok(n) => n,
         Err(_) => -9,
     };
-    // a statement match with block arms; a binding in an arm shadows an outer name
+    // a statement match with block arms; the binding of an arm is its own variable
     let mut hits = 0;
     let n = 3;
     match some_nine {
-        Some(n) => {
+        Some(nine) => {
             hits += 1;
-            r_match_shadow = n;
+            r_match_shadow = nine;
         }
         None => { hits += 100; }
     }
@@ -1014,8 +1085,8 @@ fn equality_test() {
     if eq_text == "glob" && eq_text != "other" { r_eq_lit_global = 1; }
     let tricky = "q\"\\$(x)'s";
     if tricky == "q\"\\$(x)'s" && tricky != "q\"\\$(y)'s" { r_eq_lit_special = 1; }
-    let names = ["a", "b"];
-    if names[1] == "b" && names[0] != "b" { r_eq_lit_elem = 1; }
+    let letters = ["a", "b"];
+    if letters[1] == "b" && letters[0] != "b" { r_eq_lit_elem = 1; }
 
     // ||, && and a loop condition re-evaluate the comparison each time
     let s = "x";
@@ -1163,13 +1234,13 @@ fn entity_test() {
     let q = summon("minecraft:marker", 11, 64, 11);
     tag::add(d, "forz");
     tag::add(q, "forz");
-    let mut n = 0;
+    let mut zs = 0;
     for z in @e[tag=forz] {
-        n += 1;
+        zs += 1;
         tp(z, 0, 90, 0);            // the named entity moves, not @s
         pts[z] = 7;                 // and carries its own score
     }
-    r_for_ent = n;
+    r_for_ent = zs;
     let mut standing = 0;
     as @e[type=minecraft:marker, x=0.5, y=90, z=0.5, distance=..0.5] { standing += 1; }
     r_for_moved = standing;
@@ -1178,10 +1249,10 @@ fn entity_test() {
 
     // kill one: its handle goes stale and every action on it fails (catchable)
     // `be e { }` is `as e at @s { }`: the block runs at the entity, so `~ ~5 ~` moves it up
-    let up = summon("minecraft:marker", 3, 90, 3);
-    tag::add(up, "bez");
-    be up { tp(@s, ~, ~5, ~); }
-    let up_at = up.position();
+    let riser = summon("minecraft:marker", 3, 90, 3);
+    tag::add(riser, "bez");
+    be riser { tp(@s, ~, ~5, ~); }
+    let up_at = riser.position();
     if up_at.is_ok() {
         let spot = up_at.unwrap();
         r_be_handle = spot.y;
@@ -1189,7 +1260,7 @@ fn entity_test() {
     let mut ran = 0;
     be @e[tag=bez] { ran += 1; }
     r_be_selector = ran;
-    kill(up);
+    kill(riser);
     kill(b);
     if !exists(b) { r_ent_after_kill = 1; }
     if !tp(b, 0, 70, 0) { r_ent_stale_tp = 1; }

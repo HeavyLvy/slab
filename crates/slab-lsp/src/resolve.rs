@@ -592,6 +592,11 @@ fn method_text(kind: MethodKind) -> String {
     match kind {
         MethodKind::ListPush => "```slab\nxs.push(value)\n```\nAdd a value to the end of a list.".to_owned(),
         MethodKind::ListLen => "```slab\nlen() -> int\n```\nThe number of elements in the list.".to_owned(),
+        MethodKind::ListPop => "```slab\nxs.pop() -> Option<T>\n```\nTake the last element out of a list; `None` when the list is empty.".to_owned(),
+        MethodKind::ListRemove => "```slab\nxs.remove(index) -> Option<T>\n```\nTake the element at an index out of a list; `None` when there is none.".to_owned(),
+        MethodKind::ListInsert => "```slab\nxs.insert(index, value)\n```\nPut a value before the element at an index. An index past the end changes nothing.".to_owned(),
+        MethodKind::ListExtend => "```slab\nxs.extend(other)\n```\nAdd every element of another list to the end.".to_owned(),
+        MethodKind::StrParseInt => "```slab\nparse_int() -> Option<int>\n```\nThe number written in the string; `None` when it is anything but a whole number that fits an `int`.".to_owned(),
         MethodKind::StrLen => "```slab\nlen() -> int\n```\nThe number of characters in the string.".to_owned(),
         // shown from the declaration in the standard library instead (`intrinsic_hover`)
         MethodKind::Intrinsic(id) => format!("```slab\n{id}\n```\na method of the standard library"),

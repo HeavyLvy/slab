@@ -1,0 +1,135 @@
+//! Lists, strings and random numbers against the real game: the edge cases (ranges that do not fit,
+//! empty lists, indices known only at run time) matter more than the plain ones.
+
+import std::*;
+import game::*;
+import testing::*;
+
+struct Row { xs: list<int>, name: str }
+global rows: list<Row> = [];
+global g: list<int> = [];
+global calls: int = 0;
+
+fn next_index() -> int { calls += 1; return calls - 1; }
+fn same(got: str, want: str) { assert(got == want, f"got <{got}> want <{want}>"); }
+fn lists(got: list<int>, want: list<int>, what: str) { assert(got == want, what); }
+
+#[test]
+fn pop_and_remove() {
+    let mut xs = [1, 2, 3, 4];
+    assert_eq(xs.pop().unwrap_or(-1), 4, "pop");
+    xs.pop();
+    lists(xs, [1, 2], "after pops");
+    assert_eq(xs.remove(0).unwrap_or(-1), 1, "remove 0");
+    assert(xs.remove(5).is_none(), "remove past the end");
+    let i = 0;
+    assert_eq(xs.remove(i).unwrap_or(-1), 2, "remove variable");
+    assert(xs.pop().is_none(), "pop empty");
+    assert(xs.remove(i).is_none(), "remove from empty");
+    xs.pop();
+    xs.remove(i);
+    assert_eq(xs.len(), 0, "still empty");
+    let mut names = ["a", "b \"q\""];
+    same(names.pop().unwrap_or(""), "b \"q\"");
+    let mut flags = [true, false];
+    assert(!flags.pop().unwrap_or(true), "bool");
+    let mut total = 0;
+    g = [5, 6, 7];
+    while g.len() > 0 { total = total * 10 + g.pop().unwrap_or(0); }
+    assert_eq(total, 765, "drain a global");
+    // in a loop, an empty pop must not give the value of the round before
+    let mut nones = 0;
+    let mut few = [1];
+    for _k in 0..3 { if few.pop().is_none() { nones += 1; } }
+    assert_eq(nones, 2, "no stale value");
+}
+
+#[test]
+fn insert_and_extend() {
+    let mut xs = [1, 2];
+    xs.insert(0, 0);
+    let spot = 3;
+    xs.insert(spot, 9);
+    xs.insert(50, 7);
+    lists(xs, [0, 1, 2, 9], "insert");
+    xs.extend([4, 5]);
+    xs.extend(xs);
+    xs.extend([]);
+    lists(xs, [0, 1, 2, 9, 4, 5, 0, 1, 2, 9, 4, 5], "extend");
+}
+
+#[test]
+fn nested_lists() {
+    rows = [];
+    for i in 0..3 { rows.push(Row { xs: [], name: f"r{i}" }); }
+    for i in 0..3 { rows[i].xs.push(i * 10); rows[i].xs.push(i); rows[i].xs.insert(i % 2, 99); }
+    lists(rows[0].xs, [99, 0, 0], "row 0");
+    lists(rows[1].xs, [10, 99, 1], "row 1");
+    let k = 2;
+    let j = 1;
+    assert_eq(rows[k].xs.remove(j).unwrap_or(-1), 20, "nested remove");
+    assert_eq(rows[k].xs.pop().unwrap_or(-1), 2, "nested pop");
+    rows[k].xs.extend(rows[j].xs);
+    lists(rows[k].xs, [99, 10, 99, 1], "nested extend");
+    rows[k].xs.pop();
+    rows[k].xs.remove(j);
+    lists(rows[k].xs, [99, 99], "nested statements");
+    calls = 0;
+    rows[next_index()].xs.push(5);
+    assert_eq(calls, 1, "the index runs once");
+    lists(rows[0].xs, [99, 0, 0, 5], "pushed there");
+}
+
+#[test]
+fn slices() {
+    let t = "hello";
+    same(t[0..1], "h"); same(t[1..], "ello"); same(t[..2], "he"); same(t[1..=2], "el");
+    same(t[-2..], "lo"); same(t[0..-1], "hell"); same(t[1..=-2], "ell"); same(t[1..=-1], "ello");
+    same(t[-3..-1], "ll"); same(t[0..99], "hello"); same(t[3..99], "lo"); same(t[7..99], "");
+    same(t[-99..], "hello"); same(t[5..], ""); same(t[9..], ""); same(t[-99..2], "he"); same(t[-2..99], "lo");
+    same(""[0..1], ""); same(""[1..], ""); same(""[-2..], ""); same(""[0..5], "");
+    same("a\"b\\c"[1..4], "\"b\\");
+    let mut rest = "abc";
+    let mut back = "";
+    while rest.len() > 0 { back = rest[0..1] + back; rest = rest[1..]; }
+    same(back, "cba");
+}
+
+fn cut(t: str, a: int, b: int) -> str { return t[a..b]; }
+fn cut_in(t: str, a: int, b: int) -> str { return t[a..=b]; }
+
+#[test]
+fn slices_with_variables() {
+    let t = "hello";
+    same(cut(t, 1, 3), "el"); same(cut(t, 0, 99), "hello"); same(cut(t, 3, 1), ""); same(cut(t, 2, 2), "");
+    same(cut(t, -3, -1), "ll"); same(cut(t, -99, 2), "he"); same(cut(t, 9, 12), ""); same(cut(t, 0, -9), "");
+    same(cut_in(t, 1, 3), "ell"); same(cut_in(t, 0, -1), "hello"); same(cut_in(t, 2, -1), "llo"); same(cut_in(t, 0, 0), "h"); same(cut_in(t, 4, 99), "o");
+    let n = 2;
+    same(t[n..], "llo"); same(t[..n], "he"); same(t[-n..], "lo"); same(t[n..n + 2], "ll"); same(t[n..99], "llo"); same(t[1..n], "e");
+    let far = 9;
+    same(t[far..], ""); same(t[..far], "hello"); same(t[-far..], "hello");
+    let words = ["zero", "one"];
+    let w = 1;
+    same(words[w][0..2], "on");
+    calls = 0;
+    same(t[next_index()..99], "hello");
+    assert_eq(calls, 1, "the start runs once");
+}
+
+#[test]
+fn numbers() {
+    assert_eq("42".parse_int().unwrap_or(-1), 42, "42");
+    assert_eq("-7".parse_int().unwrap_or(-1), -7, "-7");
+    assert_eq("0".parse_int().unwrap_or(-1), 0, "0");
+    let bad = ["", " 5", "5 ", "5.0", "x", "2147483648", "5 6", "+5", "\"", "\\", "1\n2", "@s", "$(h0)"];
+    for b in bad { assert(b.parse_int().is_none(), f"should not be a number"); }
+    let mut low = 99;
+    let mut high = 0;
+    for _i in 0..200 { let r = random(1..=6); if r < low { low = r; } if r > high { high = r; } }
+    assert_eq(low * 10 + high, 16, "dice");
+    let n = 4;
+    for _i in 0..50 { let r = random(0..n); assert(r >= 0, "low"); assert(r < 4, "high"); }
+    assert_eq(random(n..=n), 4, "one number");
+    assert_eq(random(n..n), 4, "empty at run time");
+    assert_eq(random(3..=3), 3, "one constant");
+}

@@ -53,9 +53,22 @@ pub fn check(program: &ast::Program) -> Result<Checked, Report> {
 /// Checks a whole project. Module 0 must be the root (`main.slab`). All errors found are
 /// reported together, ordered by file and position.
 pub fn check_modules(modules: &[ModuleInput]) -> Result<Checked, Report> {
-    let mut c = Checker::new(modules);
+    // `selector` and `macro` are pasted in first: the checker only sees what they expand to
+    let expanded = crate::expand::expand(modules);
+    let (inputs, early) = with_expansion(modules, &expanded);
+    let mut c = Checker::new(&inputs);
+    c.errors.extend(early);
     c.run();
     c.finish()
+}
+
+/// The modules as the checker should see them: the expanded programs, when there was anything to
+/// expand, and the errors of the expansion.
+fn with_expansion<'a>(modules: &'a [ModuleInput<'a>], expanded: &'a Option<(Vec<ast::Program>, Vec<Diagnostic>)>) -> (Vec<ModuleInput<'a>>, Vec<Diagnostic>) {
+    match expanded {
+        Some((programs, errors)) => (modules.iter().zip(programs).map(|(m, p)| ModuleInput { name: m.name, file: m.file, program: p, std: m.std }).collect(), errors.clone()),
+        None => (modules.iter().map(|m| ModuleInput { name: m.name, file: m.file, program: m.program, std: m.std }).collect(), Vec::new()),
+    }
 }
 
 /// The result of [`check_modules_tolerant`]: everything the checker found, including whatever
@@ -71,7 +84,10 @@ pub struct Tolerant {
 
 /// [`check_modules`] without the all-or-nothing contract.
 pub fn check_modules_tolerant(modules: &[ModuleInput]) -> Tolerant {
-    let mut c = Checker::new(modules);
+    let expanded = crate::expand::expand(modules);
+    let (inputs, early) = with_expansion(modules, &expanded);
+    let mut c = Checker::new(&inputs);
+    c.errors.extend(early);
     c.run();
     let key = |d: &Diagnostic| (d.file, d.span.start);
     c.errors.sort_by_key(key);
@@ -620,6 +636,8 @@ impl<'a> Checker<'a> {
                     }
                 }
                 ast::ItemKind::Import(_) => {}
+                // expanded away before the checker runs (`crate::expand`)
+                ast::ItemKind::Selector(_) | ast::ItemKind::Macro(_) => {}
             }
         }
     }
@@ -919,7 +937,7 @@ impl<'a> Checker<'a> {
             match BParam::from_type(&p.ty.name.name, p.ty.constant).filter(|_| p.ty.module.is_none() && p.ty.args.is_empty()) {
                 Some(k) => params.push(k),
                 None => {
-                    self.error_hint(p.ty.span, format!("`{}` is not a type an intrinsic can take", p.ty.name.name), "use Target, Coord, Num, any, str, int, const str or const int");
+                    self.error_hint(p.ty.span, format!("`{}` is not a type an intrinsic can take", p.ty.name.name), "use Target, Coord, Num, Range, any, str, int, const str or const int");
                     return;
                 }
             }
@@ -927,6 +945,7 @@ impl<'a> Checker<'a> {
         let ret = match f.ret.as_ref().map(|t| t.name.name.as_str()) {
             None => BRet::Unit,
             Some("bool") => BRet::Bool,
+            Some("int") => BRet::Int,
             Some("Entity") => BRet::Entity,
             Some("Result") => BRet::CommandResult,
             Some(other) => {
@@ -2061,6 +2080,14 @@ impl<'a> Checker<'a> {
     }
 
     fn declare_local(&mut self, name: &ast::Ident, ty: Ty, mutable: bool, is_param: bool) -> LocalId {
+        // no two names are ever visible at once under the same spelling: a variable cannot reuse the
+        // name of another variable of the function (in any enclosing block, parameters included; two
+        // parameters are reported with the signature), nor of an item the module can see
+        if !is_param && self.fctx().scopes.iter().any(|s| s.contains_key(&name.name)) {
+            self.error_hint(name.span, format!("`{}` is already declared in this function", name.name), "use another name for one of them (the variables of a macro's body count too)");
+        } else if self.name_taken(self.cur, &name.name) && !self.mods[self.cur].std {
+            self.error_hint(name.span, format!("`{}` is already the name of an item in this module", name.name), "use another name for the variable");
+        }
         let ctx = self.fctx();
         let id = LocalId(ctx.locals.len());
         ctx.locals.push(LocalInfo { name: name.name.clone(), ty, mutable, span: name.span });
@@ -2201,6 +2228,14 @@ impl<'a> Checker<'a> {
             }
             K::Context { clauses, body } => self.context_stmt(clauses, body),
             K::Block(b) => Stmt::Block(self.block(b)),
+            K::MacroCall { name, args } => {
+                // `expand` replaces every macro call it knows; this one has no macro
+                self.error_hint(name.span, format!("unknown macro `{}!`", name.name), "declare it with `macro name(params) { .. }`");
+                args.iter().for_each(|a| {
+                    self.expr(a, None);
+                });
+                Stmt::Expr(Expr::error(s.span))
+            }
             K::Start(call) => {
                 let ast::ExprKind::Call { callee, args } = &call.kind else { return Stmt::Expr(Expr::error(call.span)) };
                 self.starting = true;
@@ -3095,6 +3130,9 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if matches!(index.kind, ast::ExprKind::Range { .. }) {
+            return self.slice(base, index, span);
+        }
         let b = self.expr(base, None);
         let i = self.expr(index, Some(&Ty::Int));
         self.mismatch(i.span, &Ty::Int, &i.ty);
@@ -3282,6 +3320,14 @@ impl<'a> Checker<'a> {
                 }
                 BParam::Selector => self.selector_operand(a),
                 BParam::Coord => self.coord_operand(a),
+                BParam::Range => match self.range_operand(a) {
+                    Some((first, last)) => {
+                        ok &= !first.ty.is_error();
+                        hargs.push(first);
+                        last
+                    }
+                    None => Expr::error(a.span),
+                },
                 BParam::Str => {
                     let h = self.expr(a, Some(&Ty::Str));
                     self.mismatch(h.span, &Ty::Str, &h.ty);
@@ -3381,6 +3427,75 @@ impl<'a> Checker<'a> {
                 None => return None,
             },
         })
+    }
+
+    /// A range argument (`1..=6`, `0..n`) as its first and last number.
+    fn range_operand(&mut self, a: &'a ast::Expr) -> Option<(Expr, Expr)> {
+        let ast::ExprKind::Range { start: Some(start), end: Some(end), inclusive } = &a.kind else {
+            self.args_for_errors(std::slice::from_ref(a));
+            self.error_hint(a.span, "expected a range of numbers", "like `1..=6` (1 to 6) or `0..n` (0 to n - 1)");
+            return None;
+        };
+        let first = self.int_operand(start);
+        let mut last = self.int_operand(end);
+        if !inclusive && !last.ty.is_error() {
+            let span = last.span;
+            last = match last.kind {
+                ExprKind::Int(n) => Expr { kind: ExprKind::Int(n.saturating_sub(1)), ty: Ty::Int, span },
+                _ => Expr { kind: ExprKind::Binary { op: BinOp::Sub, lhs: Box::new(last), rhs: Box::new(Expr { kind: ExprKind::Int(1), ty: Ty::Int, span }) }, ty: Ty::Int, span },
+            };
+        }
+        if let (ExprKind::Int(x), ExprKind::Int(y)) = (&first.kind, &last.kind) {
+            if x > y {
+                self.error(a.span, "this range is empty");
+            } else if i64::from(*y) - i64::from(*x) >= i64::from(i32::MAX) {
+                self.error(a.span, "this range is too large: Minecraft takes at most 2147483647 numbers");
+            }
+        }
+        Some((first, last))
+    }
+
+    fn int_operand(&mut self, e: &'a ast::Expr) -> Expr {
+        let h = self.expr(e, Some(&Ty::Int));
+        self.mismatch(h.span, &Ty::Int, &h.ty);
+        h
+    }
+
+    /// `text[a..b]`.
+    fn slice(&mut self, base: &'a ast::Expr, range: &'a ast::Expr, span: Span) -> Expr {
+        let ast::ExprKind::Range { start, end, inclusive } = &range.kind else { unreachable!("only called for a range") };
+        let b = self.expr(base, None);
+        let start = start.as_ref().map(|e| Box::new(self.int_operand(e)));
+        let end = end.as_ref().map(|e| Box::new(self.int_operand(e)));
+        match &b.ty {
+            Ty::Str => {
+                if let (Some(ExprKind::Int(x)), Some(ExprKind::Int(y))) = (start.as_ref().map(|e| &e.kind), end.as_ref().map(|e| &e.kind))
+                    && (*x < 0) == (*y < 0)
+                    && i64::from(*x) >= i64::from(*y) + i64::from(*inclusive)
+                {
+                    self.error_hint(range.span, "this range is empty", "the first number is where the text starts, the second where it ends: `text[0..3]`");
+                }
+                Expr { kind: ExprKind::Slice { base: Box::new(b), start, end, inclusive: *inclusive }, ty: Ty::Str, span }
+            }
+            Ty::Error => Expr::error(span),
+            Ty::List(_) => {
+                self.error_hint(span, "only a `str` can be cut with a range", "take elements out of a list one by one, with `xs[i]`, `pop()` or `remove(i)`");
+                Expr::error(span)
+            }
+            other => {
+                let msg = format!("cannot index into `{}`", self.tn(other));
+                self.error(span, msg);
+                Expr::error(span)
+            }
+        }
+    }
+
+    /// `Option<T>` of the standard library.
+    fn option_of(&self, t: Ty) -> Ty {
+        match self.prelude_types.get("Option") {
+            Some(Ty::Enum(id, _)) => Ty::Enum(*id, vec![t]),
+            _ => Ty::Error,
+        }
     }
 
     /// The text of a number written in the source: an integer (or constant), or a decimal literal,
@@ -3496,6 +3611,58 @@ impl<'a> Checker<'a> {
                 let v = self.expr(&args[0], Some(&elem));
                 self.mismatch(v.span, &elem, &v.ty);
                 Expr { kind: ExprKind::Method { kind: MethodKind::ListPush, recv: Box::new(recv), args: vec![v] }, ty: Ty::Unit, span }
+            }
+            (Ty::List(elem), "pop") => {
+                let ty = self.option_of((**elem).clone());
+                if !arity(self, 0) {
+                    self.args_for_errors(args);
+                    return Expr::error(span);
+                }
+                self.check_place(&recv);
+                Expr { kind: ExprKind::Method { kind: MethodKind::ListPop, recv: Box::new(recv), args: Vec::new() }, ty, span }
+            }
+            (Ty::List(elem), "remove") => {
+                let ty = self.option_of((**elem).clone());
+                if !arity(self, 1) {
+                    self.args_for_errors(args);
+                    return Expr::error(span);
+                }
+                self.check_place(&recv);
+                let i = self.int_operand(&args[0]);
+                Expr { kind: ExprKind::Method { kind: MethodKind::ListRemove, recv: Box::new(recv), args: vec![i] }, ty, span }
+            }
+            (Ty::List(elem), "insert") => {
+                let elem = (**elem).clone();
+                if !arity(self, 2) {
+                    self.args_for_errors(args);
+                    return Expr::error(span);
+                }
+                self.check_place(&recv);
+                let i = self.int_operand(&args[0]);
+                if matches!(i.kind, ExprKind::Int(n) if n < 0) {
+                    self.error_hint(i.span, "`insert` takes an index from 0", "add to the end with `push`");
+                }
+                let v = self.expr(&args[1], Some(&elem));
+                self.mismatch(v.span, &elem, &v.ty);
+                Expr { kind: ExprKind::Method { kind: MethodKind::ListInsert, recv: Box::new(recv), args: vec![i, v] }, ty: Ty::Unit, span }
+            }
+            (Ty::List(_), "extend") => {
+                let list = recv.ty.clone();
+                if !arity(self, 1) {
+                    self.args_for_errors(args);
+                    return Expr::error(span);
+                }
+                self.check_place(&recv);
+                let v = self.expr(&args[0], Some(&list));
+                self.mismatch(v.span, &list, &v.ty);
+                Expr { kind: ExprKind::Method { kind: MethodKind::ListExtend, recv: Box::new(recv), args: vec![v] }, ty: Ty::Unit, span }
+            }
+            (Ty::Str, "parse_int") => {
+                if !arity(self, 0) {
+                    self.args_for_errors(args);
+                    return Expr::error(span);
+                }
+                Expr { kind: ExprKind::Method { kind: MethodKind::StrParseInt, recv: Box::new(recv), args: Vec::new() }, ty: self.option_of(Ty::Int), span }
             }
             (Ty::List(_), "len") | (Ty::Str, "len") => {
                 if !arity(self, 0) {

@@ -27,7 +27,7 @@ Selectors and coordinates exist only where the language expects them: builtin ar
 
 Semantic analysis runs over the whole project at once: it first registers every item of every module, then resolves imports, then types, then bodies - so modules may refer to each other in any order (and cyclically). Visibility, qualified names and import rules are in `docs/lang/modules.md`.
 
-* Value namespace: locals (block scoped, shadowing allowed, the initialiser of `let x = ...` sees the *outer* `x`), then top-level functions, `global`s, `const`s, `objective`s. Type namespace: `int bool str list` and `struct`s. Top-level items may appear in any order.
+* Value namespace: locals (block scoped), then top-level functions, `global`s, `const`s, `objective`s. Type namespace: `int bool str list` and `struct`s. Top-level items may appear in any order.
 * Defining a name twice, or a function/global named like a builtin (`print`, `effect`, `tag`, ...), is an error.
 * Parameters are the function's own copies and can be assigned. `for` loop variables are immutable. Everything else is immutable unless declared `let mut`.
 * Assignable places: a variable, a global, a field/index of a mutable place, `objective[holder]`. Constants are inlined and cannot be assigned.
@@ -81,7 +81,23 @@ Builtins that act on the world return `bool`: **did the command work?** `if !tp(
 | `game::particle(kind [, { options }] [, x, y, z [, dx, dy, dz, speed, count [, mode [, viewers]]]])` | `bool` | the particle's data is its own argument, a `{ .. }` of constants right after the kind: `particle("item", { item: { id: "minecraft:diamond", count: 1 } }, ~, ~1, ~, 0.2, 0.2, 0.2, 0.1, 20, "force")`; `dx dy dz speed` are numbers written out (`0.2`), `count` any `int`, `mode` `"force"`/`"normal"`; 1, 4, 9, 10 or 11 arguments besides the data |
 | `game::summon(id [, x, y, z])` | `game::Entity` | `id` is any `str` |
 
-Methods: `list.push(x)` (needs a mutable place), `list.len()`, `str.len()`. Whether the *backend* can lower each builtin yet is separate from this table; a builtin the backend lacks is reported by the lowering, not here.
+**Methods of lists and strings.** The ones that change the list need a mutable place; the place may contain variable indices (`rows[i].xs.push(1)`).
+
+| Method | Returns | Notes |
+|---|---|---|
+| `xs.push(x)` | `()` | at the end |
+| `xs.pop()` | `Option<T>` | takes the last element out; `None` when the list is empty |
+| `xs.remove(i)` | `Option<T>` | takes the element at `i` out, `-1` being the last like in `xs[-1]`; `None` when there is none |
+| `xs.insert(i, x)` | `()` | before the element at `i`; an `i` past the end changes nothing, a constant below 0 is an error |
+| `xs.extend(ys)` | `()` | a copy of every element of `ys`, which may be `xs` itself |
+| `xs.len()`, `s.len()` | `int` | |
+| `s.parse_int()` | `Option<int>` | digits with an optional `-`, within the range of an `int`; anything else is `None` |
+
+**Slices**: `s[a..b]`, `s[a..=b]`, `s[a..]` and `s[..b]` on a `str` give a new `str`. An index below 0 counts from the end (`s[-2..]`, `s[..-1]`). A range never fails: it is cut short where the text ends, and one with nothing in it gives `""`. A range of constants that is empty for every text (`s[2..1]`) is an error. Lists have no slices.
+
+`std::random(range)` gives an `int` from `1..=6` or `0..n`, both ends computed or not. A range that is empty at run time gives its first number; an empty constant range is an error.
+
+Whether the *backend* can lower each builtin yet is separate from this table; a builtin the backend lacks is reported by the lowering, not here.
 
 ## Selectors
 
@@ -98,3 +114,17 @@ Methods: `list.push(x)` (needs a mutable place), `list.len()`, `str.len()`. Whet
 ## What the checker does not decide
 
 Backend limits (the 65536-commands-per-tick loop ceiling, dynamic list indexing, variable coordinates, comparing strings) are reported by `codegen`, not here (`docs/lang/codegen.md`). Names are checked case-sensitively; mangling to the IR's `[a-z0-9_]+` names (and avoiding collisions after lowercasing) happens in the HIR -> IR translation.
+
+## Named selectors and macros
+
+Both are expanded **before the checker runs** (`src/expand.rs`): the checker never sees a `selector` or a `macro`, only what they became. Guide: `docs/guide/reuse.md`.
+
+* `selector name[(params)] = @e[..];` declares a selector. A use is the name (`guards`) or a call (`near(5)`, `near(n * 2)`), anywhere a selector literal may stand. The parameters appear in the options as `$param` or `${expression}`, like any selector variable; at a use they are replaced by the arguments written there. An argument that is an integer or a plain word (`[A-Za-z0-9_.+:/-]`) is written straight into the selector's text, so it costs no macro call at run time and is validated at compile time; any other expression becomes a run-time hole as before. A variable, parameter or other item of the same name is an error ("No two names alike" below).
+* `macro name(params) { body }` declares statements; `name!(args);` is replaced by a **block** holding the body. Every use of a parameter in the body (as a name, also inside a selector's `${}`) is replaced by the argument expression, so an argument is **pasted, not evaluated once**: a parameter used twice runs its argument twice. Parameters are untyped; the pasted code is checked in the module of the call, and a `let` in the body is local to the block. Macros may call other macros, to a depth of 32 (a recursive macro is an error). Statement macros only: no value, no `return` of the caller's function is special (a `return` in the body returns from the function it was pasted into).
+* **Names in the body** mean what they mean in the module of the call, except macros and selectors, which mean what they mean in the module where the macro was written (so a `pub macro` may use private helpers).
+* **Visibility**: `pub selector` and `pub macro` are shared like functions: `import util::{near, heal};` or `import util::*;`. They are not reached as `util::near`. They share a namespace with the module's functions, globals, constants and types: a name may not be declared twice.
+* **Errors point at the call.** Everything pasted in gets the position of the use, so a mistake in a macro's body is reported on the line that used it (the message names the problem, not the macro).
+
+## No two names alike
+
+A name is never declared twice where both are visible. In a function, a variable (a parameter, a `let`, a `for` variable, a name bound by a pattern) cannot have the name of another variable that is visible there (shadowing is an error, not a feature), nor the name of an item of the module (a function, `global`, `const`, `objective`, type, imported name, `selector` or `macro`). Variables in separate blocks, or in separate loops, are different scopes and may share a name. A `selector` or `macro` cannot share its name with another item of its module, or with a name it imports, and neither can its parameters or the variables of its body. The variables of a macro's body live in the block the macro is pasted into, so one that is named like a variable already visible at the call is an error at the call.

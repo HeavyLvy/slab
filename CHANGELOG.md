@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **Lists**: `xs.pop()` and `xs.remove(i)` take an element out and give it back as an `Option`, `xs.insert(i, x)` puts one in, `xs.extend(ys)` adds another list. All of them, and `push`, now also work on a list chosen by a variable index (`rows[i].push(1)`).
+- **Strings**: slices, `s[0..1]`, `s[1..]`, `s[..-1]` (an index below 0 counts from the end; a range past the end stops there), and `s.parse_int()`.
+- `random(1..=6)` in `std`.
+- A warning for a `run_command` that reaches into the storage where slab keeps the pack's variables. `own-storage = "off"` under `[lint]` turns it off.
+- Named selectors and statement macros, expanded at compile time (no extra commands): `selector near(r) = @e[distance=..$r];` used as `near(5)`, and `macro heal(who, n) { .. }` used as `heal!(@s, 4);`. `pub` ones can be imported by name. `as`, `at`, `be`, `in` and `rotated as` now accept a call as their target. See the guide "Selectors and macros of your own".
+- **No two names alike**: a variable can no longer reuse the name of another variable that is visible (shadowing is an error now), nor the name of an item of its module, nor of a selector or macro; selectors, macros and their parameters follow the same rule.
+
 ## [0.2.0] - 2026-11-03
 
 - **`slab test` is new and has so far been checked on Linux only**; macOS and Windows reports are welcome.

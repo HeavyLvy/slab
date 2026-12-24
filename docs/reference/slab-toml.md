@@ -18,6 +18,7 @@ command-limit = 1000000
 
 [lint]
 naming = "warn"                  # or "off"
+own-storage = "warn"             # or "off"
 
 [test]
 accept-eula = false
@@ -59,6 +60,7 @@ strict-commands = false
 | Key | Meaning |
 |---|---|
 | `naming` | `"warn"` (default) reports names that break the [naming conventions](style.md) as warnings; `"off"` turns that off. The warnings never stop a build. |
+| `own-storage` | `"warn"` (default) warns about a `run_command` that names the storage where slab keeps the pack's variables (`<namespace>:globals`, `<namespace>:vars`): slab cannot check such a command, and it breaks when the variable is renamed. `"off"` turns it off. |
 
 Only this part of TOML is read: tables, and `key = "text"`, `true`/`false` or a number, with `#` comments. A key slab does not know is an error that names the line, so a typo cannot be ignored silently.
 

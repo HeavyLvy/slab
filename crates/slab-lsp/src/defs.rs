@@ -123,6 +123,19 @@ impl DefIndex {
                         method_defs.push(method_def(&i.target.name.name, m));
                     }
                 }
+                ItemKind::Selector(s) => {
+                    def.kind = DefKind::Fn;
+                    def.name = s.name.name.clone();
+                    def.name_span = s.name.span;
+                    let params = if s.params.is_empty() { String::new() } else { format!("({})", s.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")) };
+                    def.detail = format!("selector {}{params}", s.name.name);
+                }
+                ItemKind::Macro(m) => {
+                    def.kind = DefKind::Fn;
+                    def.name = format!("{}!", m.name.name);
+                    def.name_span = m.name.span;
+                    def.detail = format!("macro {}({})", m.name.name, m.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+                }
                 ItemKind::Objective { name, criteria } => {
                     def.kind = DefKind::Objective;
                     def.name = name.name.clone();
