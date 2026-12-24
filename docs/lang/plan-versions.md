@@ -1,6 +1,6 @@
 # Plan: Minecraft versions, checked commands, faster branches
 
-Status: **steps 1 and 2 are done, and the first two parts of step 3.** The others are not started.
+Status: **steps 1 and 2 are done, and the first three parts of step 3.** The others are not started.
 
 Each step is its own pull request, tested on a real server of every version.
 
@@ -28,7 +28,7 @@ In parts, each its own pull request:
 
 1. **Ids in slab's own functions** (done): [Ids are checked](ids.md). The data is built into the compiler: 450 KB for all versions.
 2. **`/commands`** (done): [Commands in slab](commands.md). The same check reads the text of `run_command`, and `command::parse` asks the game about text that is only known there.
-3. **The editor**: completion for commands and ids.
+3. **The editor** (done): completion for commands and ids, also in `run_command` and in slab's own functions.
 4. **Ids of mods**, read from the mods themselves. Until then `uses` in `Slab.toml` allows them unchecked.
 
 Minecraft's own syntax, written directly in slab, with `$(..)` for values:

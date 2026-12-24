@@ -688,3 +688,23 @@ fn commands_are_checked_and_their_values_known() {
     let (state, _doc, module) = ws.locate(&uri).unwrap();
     assert!(state.hover(module.unwrap(), main.rfind("count").unwrap()).unwrap_or_default().contains("int"));
 }
+
+#[test]
+fn commands_and_ids_are_completed() {
+    let main = "import game::*;\nfn boot() {\n    /effect give @a spe\n    summon(\"cre\n    kill(@e[ty\n    kill(@e[type=zom\n    /kill @e[ty\n}\n";
+    let d = Dir::new("complete", &[("Slab.toml", "[project]\nname = \"t\"\nminecraft = [\"26.3\", \"26.4\"]\n"), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    ws.open(&uri, main, 1);
+    let at = |typed: &str| {
+        let end = main.find(typed).unwrap() + typed.len();
+        completion::completions(&ws, &uri, end).unwrap_or_default().into_iter().map(|i| i.label).collect::<Vec<_>>()
+    };
+    let has = |typed: &str, want: &str| assert!(at(typed).iter().any(|l| l == want), "{typed}: {:?}", at(typed));
+    has("/effect give @a spe", "minecraft:speed");
+    has("summon(\"cre", "minecraft:creeper");
+    has("    kill(@e[ty", "type");
+    has("kill(@e[type=zom", "minecraft:zombie");
+    has("/kill @e[ty", "type");
+    assert!(!at("summon(\"cre").contains(&"fn".to_owned()));
+}

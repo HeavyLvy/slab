@@ -30,6 +30,7 @@ pub fn tm_language() -> Value {
             { "include": "#module-comment" },
             { "include": "#line-comment" },
             { "include": "#block-comment" },
+            { "include": "#command" },
             { "include": "#declaration-names" },
             { "include": "#decl-fn" },
             { "include": "#decl-struct" },
@@ -92,6 +93,45 @@ fn repository() -> Map<String, Value> {
             "begin": r"/\*",
             "end": r"\*/",
             "name": "comment.block.slab",
+        }),
+    );
+
+    r.insert(
+        "command".into(),
+        json!({
+            "comment": "/give @a minecraft:stone $(count); up to its semicolon; brackets can go over several lines",
+            "begin": r"(?:(?<=^|[;{}=]|\)\])|(?<=\breturn))\s*(/)([a-z][a-z0-9_-]*)",
+            "beginCaptures": {
+                "1": { "name": "punctuation.definition.command.slab" },
+                "2": { "name": "support.function.command.slab" },
+            },
+            "end": r";|$",
+            "name": "meta.command.slab",
+            "patterns": [ { "include": "#command-part" } ],
+        }),
+    );
+    r.insert(
+        "command-part".into(),
+        json!({
+            "patterns": [
+                {
+                    "begin": r"\$\(",
+                    "beginCaptures": { "0": { "name": "punctuation.definition.interpolation.begin.slab" } },
+                    "end": r"\)|(?=\n)",
+                    "endCaptures": { "0": { "name": "punctuation.definition.interpolation.end.slab" } },
+                    "name": "meta.interpolation.slab",
+                    "patterns": [ { "include": "#expr" } ],
+                },
+                { "include": "#string" },
+                { "begin": r"(?<![A-Za-z0-9])'", "end": r"'|(?=\n)", "name": "string.quoted.single.slab" },
+                { "include": "#selector" },
+                { "begin": r"[{\[]", "end": r"[}\]]", "patterns": [ { "include": "#command-part" } ] },
+                { "include": "#relative-coordinate" },
+                { "match": r"#?\b[a-z0-9_.-]+:[a-z0-9_./-]+", "name": "constant.other.id.slab" },
+                { "match": r"\b(?:run)\s+([a-z][a-z0-9_-]*)", "captures": { "0": { "name": "keyword.control.slab" }, "1": { "name": "support.function.command.slab" } } },
+                { "match": r"(?<![\w.])-?\d+(?:\.\d+)?[bslfdtBSLFD]?\b", "name": "constant.numeric.slab" },
+                { "match": r"\b(?:true|false)\b", "name": "constant.language.boolean.slab" },
+            ],
         }),
     );
 

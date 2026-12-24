@@ -18,6 +18,9 @@
       "include": "#block-comment"
     },
     {
+      "include": "#command"
+    },
+    {
       "include": "#declaration-names"
     },
     {
@@ -126,6 +129,95 @@
       },
       "comment": "any call-looking identifier, user function or method",
       "match": "\\b([A-Za-z_]\\w*)\\b(?=\\s*\\()"
+    },
+    "command": {
+      "begin": "(?:(?<=^|[;{}=]|\\)\\])|(?<=\\breturn))\\s*(/)([a-z][a-z0-9_-]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.command.slab"
+        },
+        "2": {
+          "name": "support.function.command.slab"
+        }
+      },
+      "comment": "/give @a minecraft:stone $(count); up to its semicolon; brackets can go over several lines",
+      "end": ";|$",
+      "name": "meta.command.slab",
+      "patterns": [
+        {
+          "include": "#command-part"
+        }
+      ]
+    },
+    "command-part": {
+      "patterns": [
+        {
+          "begin": "\\$\\(",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.interpolation.begin.slab"
+            }
+          },
+          "end": "\\)|(?=\\n)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.interpolation.end.slab"
+            }
+          },
+          "name": "meta.interpolation.slab",
+          "patterns": [
+            {
+              "include": "#expr"
+            }
+          ]
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "begin": "(?<![A-Za-z0-9])'",
+          "end": "'|(?=\\n)",
+          "name": "string.quoted.single.slab"
+        },
+        {
+          "include": "#selector"
+        },
+        {
+          "begin": "[{\\[]",
+          "end": "[}\\]]",
+          "patterns": [
+            {
+              "include": "#command-part"
+            }
+          ]
+        },
+        {
+          "include": "#relative-coordinate"
+        },
+        {
+          "match": "#?\\b[a-z0-9_.-]+:[a-z0-9_./-]+",
+          "name": "constant.other.id.slab"
+        },
+        {
+          "captures": {
+            "0": {
+              "name": "keyword.control.slab"
+            },
+            "1": {
+              "name": "support.function.command.slab"
+            }
+          },
+          "match": "\\b(?:run)\\s+([a-z][a-z0-9_-]*)"
+        },
+        {
+          "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?[bslfdtBSLFD]?\\b",
+          "name": "constant.numeric.slab"
+        },
+        {
+          "match": "\\b(?:true|false)\\b",
+          "name": "constant.language.boolean.slab"
+        }
+      ]
     },
     "context-keywords": {
       "match": "\\b(?:as|at|be|positioned|rotated|facing|align|anchored)\\b",

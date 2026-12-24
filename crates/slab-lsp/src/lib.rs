@@ -6,6 +6,7 @@
 //! same keyword/builtin lists the compiler uses.
 
 pub mod analysis;
+pub mod command;
 pub mod completion;
 pub mod defs;
 pub mod format;

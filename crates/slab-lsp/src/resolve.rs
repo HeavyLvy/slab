@@ -30,6 +30,8 @@ pub struct Item {
     pub docs: Option<String>,
     /// Snippet insert text (like `tp(${1:selector}, ...)`) when it differs from the label.
     pub insert: Option<String>,
+    /// The bytes the label replaces, and the text to find it by; `None`: the word at the cursor.
+    pub replace: Option<((usize, usize), String)>,
 }
 
 impl ProjectState {

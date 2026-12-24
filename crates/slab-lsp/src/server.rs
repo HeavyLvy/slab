@@ -40,7 +40,7 @@ fn serve(connection: &Connection) -> Result<(), String> {
         "definitionProvider": true,
         "documentSymbolProvider": true,
         "documentFormattingProvider": true,
-        "completionProvider": { "triggerCharacters": [".", ":", "[", ",", "="], "resolveProvider": false },
+        "completionProvider": { "triggerCharacters": [".", ":", "[", ",", "=", "/", " ", "@", "#", "\""], "resolveProvider": false },
         "signatureHelpProvider": { "triggerCharacters": ["(", ","] },
         "semanticTokensProvider": {
             "legend": {
@@ -217,9 +217,9 @@ fn completion_response(ws: &Workspace, params: &Value) -> Value {
     // The offset is built from the document the client has (== our overlay).
     let Some((_state, doc, _module)) = ws.locate(uri) else { return Value::Null };
     let Some(offset) = doc.lines.offset(&doc.text, pos, ws.enc) else { return Value::Null };
-    // `[`, `,` and `=` only open the popup inside a selector (`@e[` ...)
+    // these only open the popup inside a selector (`@e[` ...), a command or an id
     let trigger = params["context"]["triggerCharacter"].as_str();
-    if matches!(trigger, Some("[" | "," | "=")) && crate::selector::context(&doc.text, offset).is_none() {
+    if matches!(trigger, Some("[" | "," | "=" | "/" | " " | "@" | "#" | "\"")) && crate::selector::context(&doc.text, offset).is_none() && crate::command::place(&doc.text, offset).is_none() {
         return Value::Null;
     }
     let Some(items) = completion::completions(ws, uri, offset) else { return Value::Null };
@@ -232,6 +232,11 @@ fn completion_response(ws: &Workspace, params: &Value) -> Value {
             }
             if let Some(d) = &i.docs {
                 o["documentation"] = json!({ "kind": "markdown", "value": d });
+            }
+            if let Some(((from, to), filter)) = &i.replace {
+                let range = Range { start: doc.lines.position(&doc.text, *from, ws.enc), end: doc.lines.position(&doc.text, *to, ws.enc) };
+                o["textEdit"] = json!({ "range": range_value(range), "newText": i.label });
+                o["filterText"] = json!(filter);
             }
             if let Some(insert) = &i.insert {
                 o["insertText"] = json!(insert);
