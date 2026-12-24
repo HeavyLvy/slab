@@ -10,6 +10,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use crate::diag::{Diagnostic, SourceFile, SourceMap};
+use crate::includes;
 use crate::manifest;
 use crate::syntax::ast::{self, ItemKind};
 use crate::syntax::parse_tolerant;
@@ -32,6 +33,8 @@ pub struct Project {
     pub sources: SourceMap,
     /// `modules[0]` is `main`.
     pub modules: Vec<Module>,
+    /// The files `include_*!` asks for, also those that do not exist.
+    pub includes: Vec<PathBuf>,
 }
 
 pub enum LoadError {
@@ -92,6 +95,16 @@ pub fn find_root_file(path: &Path) -> Result<PathBuf, String> {
     Ok(file)
 }
 
+/// The project directory of the source root `root`: the one with `Slab.toml` when `root` is its
+/// `src`, otherwise `root` itself.
+pub fn project_dir(root: &Path) -> PathBuf {
+    let root = resolve(root);
+    match root.parent() {
+        Some(dir) if root.file_name().is_some_and(|n| n == manifest::SOURCE_DIR) && dir.join(manifest::FILE).is_file() => dir.to_path_buf(),
+        _ => root,
+    }
+}
+
 /// Where the module `a::b` lives.
 pub fn module_file(root: &Path, path: &[&str]) -> PathBuf {
     let mut p = root.to_path_buf();
@@ -125,12 +138,19 @@ pub fn load_tolerant(root_file: &Path, overlay: &Overlay) -> Result<(Project, Ve
     })
 }
 
+/// The files the project at `path` includes, for `slab build --watch`. Files that are missing are in
+/// it too: creating one is a change.
+pub fn included_files(path: &Path) -> Vec<PathBuf> {
+    find_root_file(path).ok().and_then(|root| load_tolerant(&root, &Overlay::default()).ok()).map(|(p, _)| p.includes).unwrap_or_default()
+}
+
 fn load_inner(root_file: &Path, overlay: &Overlay, tolerant: bool) -> Result<(Project, Vec<Diagnostic>), LoadError> {
     let root = root_file.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut sources = SourceMap::default();
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut modules: Vec<Module> = Vec::new();
     let mut loaded: HashMap<String, usize> = HashMap::new();
+    let mut includes = includes::Reader::new(project_dir(if root.as_os_str().is_empty() { Path::new(".") } else { &root }));
     // (module name, file path)
     let mut queue: VecDeque<(String, PathBuf)> = VecDeque::new();
     queue.push_back(("main".to_owned(), root_file.to_path_buf()));
@@ -152,7 +172,8 @@ fn load_inner(root_file: &Path, overlay: &Overlay, tolerant: bool) -> Result<(Pr
         // imports in it are followed, and the language server checks what is left)
         let parsed = parse_tolerant(&sources.files[file].text);
         diagnostics.extend(parsed.errors.into_iter().map(|d| d.in_file(file)));
-        let program = parsed.program;
+        let mut program = parsed.program;
+        includes.read(&mut program, file, &mut diagnostics);
         for item in &program.items {
             let ItemKind::Import(imp) = &item.kind else { continue };
             let segs: Vec<&str> = imp.path.iter().map(|i| i.name.as_str()).collect();
@@ -188,7 +209,7 @@ fn load_inner(root_file: &Path, overlay: &Overlay, tolerant: bool) -> Result<(Pr
     }
 
     if tolerant || diagnostics.is_empty() {
-        Ok((Project { root, sources, modules }, diagnostics))
+        Ok((Project { root, sources, modules, includes: includes.files }, diagnostics))
     } else {
         Err(LoadError::Invalid { sources, diagnostics })
     }

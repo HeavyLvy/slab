@@ -107,12 +107,18 @@ fn assign_op(t: &Tok) -> Option<AssignOp> {
 
 impl Parser {
     fn new(tokens: Vec<Token>, src: Option<&str>) -> Parser {
+        // where the line of the token before this one starts, and up to where that was looked for:
+        // searching back from every token would take minutes for a long list on one line
+        let (mut line_start, mut seen) = (0, 0);
         let fresh = match src {
             Some(src) => tokens
                 .iter()
                 .map(|t| {
-                    let start = (t.span.start as usize).min(src.len());
-                    let line_start = src[..start].rfind('\n').map_or(0, |i| i + 1);
+                    let start = (t.span.start as usize).min(src.len()).max(seen);
+                    if let Some(i) = src[seen..start].rfind('\n') {
+                        line_start = seen + i + 1;
+                    }
+                    seen = start;
                     if !src[line_start..start].trim().is_empty() {
                         0
                     } else if start == line_start {
@@ -689,7 +695,7 @@ impl Parser {
                 self.let_rest(name, mutable)
             }
             Tok::Kw(Kw::If) => return self.if_stmt(),
-            Tok::Ident(_) if self.peek_at(1) == &Tok::Bang && self.peek_at(2) == &Tok::LParen => {
+            Tok::Ident(w) if self.at_macro() && IncludeKind::from_name(w).is_none() => {
                 let name = self.ident("a macro name")?;
                 self.expect(&Tok::Bang)?;
                 self.expect(&Tok::LParen)?;
@@ -1147,6 +1153,29 @@ impl Parser {
         Ok(out)
     }
 
+    /// At `name!(`?
+    fn at_macro(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(_)) && self.peek_at(1) == &Tok::Bang && self.peek_at(2) == &Tok::LParen
+    }
+
+    /// `include_words!("path")`; any other macro is a mistake where a value is needed.
+    fn include(&mut self) -> R<Expr> {
+        let name = self.ident("a macro name")?;
+        let Some(kind) = IncludeKind::from_name(&name.name) else {
+            return Err(Diagnostic::new(format!("`{}!` cannot be used as a value: a macro is statements", name.name), name.span).hint("use a function (`fn`) for something that gives a value"));
+        };
+        self.expect(&Tok::Bang)?;
+        self.expect(&Tok::LParen)?;
+        let path_span = self.span();
+        let Tok::Str(path) = self.peek().clone() else {
+            return Err(Diagnostic::new(format!("`{}!` needs the path of a file in quotes", name.name), path_span).hint(format!("`{}!(\"data/file\")`: the file is read while the pack is built, so the path cannot be a variable", name.name)));
+        };
+        self.next();
+        self.eat(&Tok::Comma);
+        let end = self.expect(&Tok::RParen)?;
+        Ok(Expr { span: name.span.to(end), kind: ExprKind::Include(Include { kind, name_span: name.span, path, path_span, data: None }) })
+    }
+
     fn primary(&mut self, flags: Flags) -> R<Expr> {
         let span = self.span();
         let kind = match self.peek().clone() {
@@ -1196,6 +1225,7 @@ impl Parser {
                 self.next();
                 ExprKind::Bool(false)
             }
+            Tok::Ident(_) if self.at_macro() => return self.include(),
             Tok::Ident(_) => {
                 let first = self.ident("a name")?;
                 let (module, name) = self.path_tail(first, "a name after `::`")?;
@@ -1567,6 +1597,7 @@ mod tests {
             ExprKind::Float(s) => s.clone(),
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Str(s) => format!("{s:?}"),
+            ExprKind::Include(i) => format!("({}! {:?})", i.kind.name(), i.path),
             ExprKind::Ident(n) => n.clone(),
             ExprKind::Unit => "()".to_owned(),
             ExprKind::Error => "<error>".to_owned(),

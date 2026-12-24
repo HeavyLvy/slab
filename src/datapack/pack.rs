@@ -16,6 +16,10 @@ use super::names::{IdOrTag, ResourceLocation};
 use super::target::Target;
 use super::zip::write_zip;
 
+/// The most characters a command may have: a longer line stops its whole function from loading
+/// (`docs/mc/05-verified-by-slab.md`).
+pub const MAX_COMMAND: usize = 2_000_000;
+
 /// Data pack format of the default target (the newest version); see [`Target`] for the others.
 pub const PACK_FORMAT: u32 = Target::LATEST.format.0;
 
@@ -248,6 +252,11 @@ impl DataPack {
                 let at = || format!("function {id} line {line_no}");
                 if let Err(e) = cmd.check().and_then(|()| cmd.check_dialect()) {
                     err(at(), e);
+                    continue;
+                }
+                let text = cmd.render_line();
+                if text.len() > MAX_COMMAND && text.chars().count() > MAX_COMMAND {
+                    err(at(), Error::new(format!("a command has {} characters, and the game reads at most {MAX_COMMAND}. Is there a very long list or text in the code? A list of numbers can come from a file (`include_words!`)", text.chars().count())));
                     continue;
                 }
                 let mut predicates = Vec::new();

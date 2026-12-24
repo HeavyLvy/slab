@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Language and library
+
+- **Files in the pack**: `global rom: list<int> = include_words!("data/kernel.bin");` puts a file of the project into the pack. `include_bytes!` gives one number per byte and `include_str!` text. Lists can have 4,194,304 numbers (16 MB); slab splits them over functions. See [Files in the pack](https://heavylvy.github.io/slab/guide/files.html).
+
+### Fixed
+
+- A command longer than the 2,000,000 characters the game reads is an error. Its function used to be missing in the game.
+- Long lists in the code no longer make the compiler slow: 262,144 numbers on one line took 27 seconds to check, now 0.2.
+
 ## [0.3.0] - 2026-12-24
 
 Commands are checked, one project can be for several Minecraft versions, and 1.21.1 is one of them.

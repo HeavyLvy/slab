@@ -1,2 +1,3 @@
 # the same files on every system: some are built into the compiler
 * text=auto eol=lf
+*.bin binary

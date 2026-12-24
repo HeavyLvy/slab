@@ -268,14 +268,9 @@ pub fn check(entry: &Path) -> Result<Checked, CompileError> {
 /// The `Slab.toml` of the project whose source root is `root` (`<project>/src`), and the project's
 /// directory. A project without one is the source root itself.
 fn project_manifest(root: &Path) -> Result<(std::path::PathBuf, Option<Manifest>), CompileError> {
-    let root = &project::resolve(root);
-    if root.file_name().is_some_and(|n| n == manifest::SOURCE_DIR)
-        && let Some(dir) = root.parent()
-        && dir.join(manifest::FILE).is_file()
-    {
-        return Ok((dir.to_path_buf(), Some(manifest::load(dir).map_err(CompileError::Io)?)));
-    }
-    Ok((root.to_path_buf(), None))
+    let dir = project::project_dir(root);
+    let manifest = if dir != project::resolve(root) { Some(manifest::load(&dir).map_err(CompileError::Io)?) } else { None };
+    Ok((dir, manifest))
 }
 
 /// A warning for every entry point that is estimated to run more commands in one tick than the
@@ -441,6 +436,60 @@ mod tests {
     fn build_for(version: &str, files: &[(&str, &str)]) -> Result<Compiled, String> {
         let d = Dir::new("v", files);
         compile(&d.0, &Options { namespace: Some("t".into()), minecraft: Some(version.into()), ..Options::default() }).map_err(|e| e.render())
+    }
+
+    #[test]
+    fn files_are_put_into_the_pack() {
+        // 1100 words and 66000 bytes: long lists; "abcdefgh": a short one
+        let (words, bytes) = ("abcd".repeat(1100), "z".repeat(66_000));
+        let build = |main: &str| build_for("26.4", &[("words.bin", &words), ("bytes.bin", &bytes), ("few.bin", "abcdefgh"), ("text.txt", "a\r\n$(b)"), ("main.slab", main)]);
+        let c = build(
+            r#"
+            global few: list<int> = include_words!("few.bin");
+            global words: list<int> = include_words!("words.bin");
+            global bytes: list<int> = include_bytes!("bytes.bin",);
+            const TEXT: str = include_str!("text.txt");
+            global text: str = TEXT;
+            struct Rom { data: list<int> }
+            fn reset() { words = include_words!("words.bin"); }
+            fn rom() -> Rom { return Rom { data: include_words!("words.bin") }; }
+            "#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let init = fn_text(&c, "t:_init");
+        assert!(init.contains("set value [1684234849,1751606885]\n"), "{init}");
+        assert!(init.contains("run function t:_data/words\n") && init.contains("run function t:_data/bytes\n"), "{init}");
+        assert!(init.contains("text set value \"a\\n\\u0024(b)\""), "{init}");
+        let put = "function t:_data/0_0\ndata modify storage t:globals words append from storage t:macro ints[]\ndata remove storage t:macro ints\n";
+        assert_eq!(fn_text(&c, "t:_data/words"), format!("data modify storage t:globals words set value []\n{put}"));
+        // the same file again: the same function
+        assert!(fn_text(&c, "t:reset").contains(put) && fn_text(&c, "t:rom").contains("function t:_data/0_0\n"));
+        let piece = |id: &str| fn_text(&c, id).lines().nth(1).unwrap().to_owned();
+        assert!(piece("t:_data/0_0").starts_with("data modify storage t:macro ints set value [I;1684234849,1684234849,"));
+        assert_eq!((piece("t:_data/1_0").matches("122").count(), piece("t:_data/1_1").matches("122").count()), (65_536, 464));
+        assert_eq!(c.pack.functions().filter(|(id, _)| id.path().starts_with("_data/")).count(), 5);
+
+        let err = |main: &str| build(main).err().unwrap_or_else(|| panic!("should not compile: {main}"));
+        let e = err("import std::*;\n#[load] fn f() {\n    print(include_bytes!(\"no/such.bin\").len());\n}");
+        assert!(e.contains("cannot find the file `no/such.bin`") && e.contains("main.slab:3:26"), "{e}");
+        assert!(err("const C: list<int> = include_words!(\"few.bin\");").contains("can only be the whole value of a `global`"));
+        assert!(err("global g: str = include_words!(\"few.bin\");").contains("mismatched types"));
+        assert!(err("fn f(p: str) { let x = include_str!(p); }").contains("needs the path of a file in quotes"));
+        assert!(err("macro m() { let a = 1; }\nfn f() { let x = m!(); }").contains("`m!` cannot be used as a value"));
+        assert!(err("macro include_str(x) { let a = 1; }").contains("part of the language"));
+        // in a macro, the path is written there, and the mistake is reported there
+        assert!(err("macro m() { let a = include_str!(\"gone\"); }\nfn f() { m!(); }").contains("main.slab:1:34"));
+        let e = build_for("1.21.1", &[("t.txt", "a\nb"), ("main.slab", "global g: str = include_str!(\"t.txt\");")]).err().expect("no line breaks there");
+        assert!(e.contains("text cannot have a line break in Minecraft 1.21.1"), "{e}");
+    }
+
+    #[test]
+    fn a_command_that_is_too_long_is_refused() {
+        // the game would not load the function that has it, `_init` in this case
+        let list = |n: usize| format!("global g: list<int> = [{}];", vec!["-2000000000"; n].join(","));
+        assert!(build_for("26.4", &[("main.slab", &list(100_000))]).is_ok());
+        let e = build_for("26.4", &[("main.slab", &list(170_000))]).err().expect("too long");
+        assert!(e.contains("the game reads at most 2000000") && e.contains("include_words!"), "{e}");
     }
 
     #[test]

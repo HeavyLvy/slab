@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use slab::syntax::ast::IncludeKind;
 use slab::sema::hir::ExprKind as HirKind;
 use slab::sema::ty::Ty;
 use slab::syntax::token::Tok;
@@ -23,7 +24,7 @@ pub fn completions(ws: &Workspace, uri: &str, offset: usize) -> Option<Vec<Item>
         return Some(options.unwrap_or(items));
     }
     if inside_string(&doc.text, offset) {
-        return None;
+        return include_paths(&doc.path, &doc.text, offset);
     }
     let before = &doc.text[..offset.min(doc.text.len())];
     if let Some(items) = crate::selector::completions(state, module, &doc.text, offset) {
@@ -123,6 +124,10 @@ fn type_items(state: &ProjectState, module: usize) -> Option<Vec<Item>> {
 fn plain_items(state: &ProjectState, module: usize, offset: usize) -> Option<Vec<Item>> {
     use slab::syntax::token::Kw;
     let mut out: Vec<Item> = Kw::ALL.iter().map(|k| Item { label: k.as_str().to_owned(), kind: 14, detail: None, docs: None, insert: None, replace: None }).collect();
+    for kind in IncludeKind::ALL {
+        let name = kind.name();
+        out.push(Item { label: format!("{name}!"), kind: 3, detail: Some("a file of the project".into()), docs: Some(crate::help::include(kind)), insert: Some(format!("{name}!(\"$1\")")), replace: None });
+    }
     // module heads; the functions themselves are offered after `std::` / `game::`
     for m in ["std", "game"] {
         out.push(Item { label: m.into(), kind: 9, detail: Some("built-in module".into()), docs: None, insert: None, replace: None });
@@ -379,6 +384,36 @@ fn ident_before(text: &str, at: usize) -> Option<Ident> {
         return None;
     }
     Some(Ident { start: end, content: text[end..at].to_owned() })
+}
+
+/// The files and folders that can follow in the path of an `include_*!("..")`.
+fn include_paths(source: &Path, text: &str, offset: usize) -> Option<Vec<Item>> {
+    let before = text.get(..offset)?;
+    let quote = before.rfind('"')?;
+    let call = before[..quote].trim_end().strip_suffix('(')?.trim_end().strip_suffix('!')?;
+    IncludeKind::ALL.into_iter().find(|k| call.ends_with(k.name()))?;
+    let typed = &before[quote + 1..];
+    // the same folder the compiler starts at, and nothing outside it
+    let mut root = source.parent()?;
+    while !root.join(slab::project::ROOT_FILE).is_file() {
+        root = root.parent()?;
+    }
+    if typed.contains("..") || typed.starts_with('/') {
+        return None;
+    }
+    let (folder, start) = typed.rfind('/').map_or(("", 0), |i| (&typed[..i], i + 1));
+    let mut out: Vec<Item> = std::fs::read_dir(slab::project::project_dir(root).join(folder))
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
+            let is_dir = entry.path().is_dir();
+            // 17 file, 19 folder
+            Some(Item { label: if is_dir { format!("{name}/") } else { name.clone() }, kind: if is_dir { 19 } else { 17 }, detail: None, docs: None, insert: None, replace: Some(((quote + 1 + start, offset), name)) })
+        })
+        .collect();
+    out.sort_by(|a, b| a.label.cmp(&b.label));
+    Some(out)
 }
 
 /// Whether `offset` lies inside a string or f-string token (completion offers nothing there).

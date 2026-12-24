@@ -353,6 +353,7 @@ impl Walker<'_> {
                     }
                 }
             }
+            ExprKind::Include(i) => self.emit(i.name_span, i.kind.name(), Role::Callee),
             ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Bool(_) | ExprKind::Unit | ExprKind::Error | ExprKind::Rel { .. } => {}
         }
     }
@@ -772,7 +773,7 @@ fn visit_hir_expr(e: &HirExpr, offset: usize, best: &mut Option<(u32, HirExpr)>)
                 }
             }
         }
-        HirExprKind::Int(_) | HirExprKind::Bool(_) | HirExprKind::Str(_) | HirExprKind::Nbt(_) | HirExprKind::Global(_) | HirExprKind::Local(_) | HirExprKind::Rel { .. } | HirExprKind::Error => {}
+        HirExprKind::Int(_) | HirExprKind::Bool(_) | HirExprKind::Str(_) | HirExprKind::Ints(_) | HirExprKind::Nbt(_) | HirExprKind::Global(_) | HirExprKind::Local(_) | HirExprKind::Rel { .. } | HirExprKind::Error => {}
         HirExprKind::Selector(_, holes) => {
             for h in holes {
                 visit_hir_expr(h, offset, best);

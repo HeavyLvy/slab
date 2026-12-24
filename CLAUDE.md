@@ -35,6 +35,7 @@ Slab.toml + src/main.slab + modules --project.rs--> parsed modules --syntax--> -
 |---|---|---|
 | load files, follow `import`; add the embedded standard library | `src/project.rs`, `src/stdlib.rs`, `src/stdlib/*.slab` | `docs/lang/modules.md`, `docs/lang/stdlib.md` |
 | lex + parse (first error only) | `src/syntax/`, `src/diag.rs` | `docs/lang/syntax.md` |
+| read the files of `include_words!("path")`, `include_bytes!`, `include_str!` (while loading, so all later phases have the contents) | `src/includes.rs` | `docs/guide/files.md`, `docs/lang/semantics.md` |
 | keep the code of the Minecraft version being built (`#[minecraft(..)]`) | `src/versions.rs` | `docs/lang/versions.md` |
 | name resolution, types, flow checks -> HIR | `src/sema/` | `docs/lang/semantics.md`, `modules.md` |
 | every id exists in the version being built (data: `src/gamedata/ids.txt`, written by `tools/gamedata.py`; ids of mods: `slab mods`) | `src/ids.rs`, `src/gamedata.rs`, `src/mods.rs` | `docs/lang/ids.md` |

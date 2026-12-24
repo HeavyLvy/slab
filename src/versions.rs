@@ -321,6 +321,7 @@ impl Visitor for LineBreaks<'_> {
                 return;
             }
             ExprKind::Str(s) => self.text(s, span),
+            ExprKind::Include(Include { data: Some(IncludeData::Text(s)), .. }) => self.text(s, span),
             ExprKind::Format(parts) => {
                 let all: String = parts.iter().filter_map(|p| if let FormatPart::Lit(s) = p { Some(s.as_str()) } else { None }).collect();
                 self.text(&all, span);

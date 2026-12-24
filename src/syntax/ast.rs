@@ -1,6 +1,8 @@
 //! The syntax tree produced by the parser. Purely syntactic: no names are resolved and no
 //! types are checked yet. Every node carries its source span for diagnostics.
 
+use std::sync::Arc;
+
 use super::token::RelKind;
 use crate::diag::Span;
 
@@ -302,6 +304,51 @@ pub enum FormatPart {
     Expr(Expr),
 }
 
+/// Which value a file becomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IncludeKind {
+    /// `include_str!`: a `str`.
+    Str,
+    /// `include_bytes!`: a `list<int>` with one number (0 to 255) for each byte.
+    Bytes,
+    /// `include_words!`: a `list<int>` with one number for every 4 bytes, the lowest byte first.
+    Words,
+}
+
+impl IncludeKind {
+    pub const ALL: [IncludeKind; 3] = [IncludeKind::Str, IncludeKind::Bytes, IncludeKind::Words];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            IncludeKind::Str => "include_str",
+            IncludeKind::Bytes => "include_bytes",
+            IncludeKind::Words => "include_words",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<IncludeKind> {
+        IncludeKind::ALL.into_iter().find(|k| k.name() == name)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Include {
+    pub kind: IncludeKind,
+    pub name_span: Span,
+    /// As written, from the project folder.
+    pub path: String,
+    pub path_span: Span,
+    /// The contents; `None` until `includes.rs` has read the file, and when it could not.
+    pub data: Option<IncludeData>,
+}
+
+/// Shared, because a tree is copied for every version that is built.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IncludeData {
+    Text(Arc<str>),
+    Ints(Arc<[i32]>),
+}
+
 /// A piece of a command.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommandPart {
@@ -320,6 +367,8 @@ pub enum ExprKind {
     /// `/give @a stone $(count)`: a command written as in Minecraft.
     Command(Vec<CommandPart>),
     Ident(String),
+    /// `include_words!("kernel/Image")`: what a file of the project holds.
+    Include(Include),
     List(Vec<Expr>),
     /// `{ a: 1 }`
     Compound(Vec<FieldInit>),

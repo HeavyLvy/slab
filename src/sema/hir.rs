@@ -2,6 +2,8 @@
 //! every name is an id, constants are inlined and selectors are already typed
 //! `datapack::Selector`s. Lowering to the IR can rely on all of that having been checked.
 
+use std::sync::Arc;
+
 use super::ty::{EnumId, StructId, Ty};
 use crate::datapack::Selector;
 use crate::diag::Span;
@@ -61,6 +63,8 @@ pub enum ConstVal {
     Bool(bool),
     Str(String),
     List(Vec<ConstVal>),
+    /// A `list<int>` from a file.
+    Ints(Arc<[i32]>),
     /// Field values in declaration order.
     Struct(StructId, Vec<ConstVal>),
     /// `()`, the payload of `Ok(())`.
@@ -211,6 +215,8 @@ pub enum ExprKind {
     Int(i32),
     Bool(bool),
     Str(String),
+    /// A `list<int>` from a file.
+    Ints(Arc<[i32]>),
     /// An f-string; its type is `text`.
     Format(Vec<FormatPart>),
     List(Vec<Expr>),
@@ -305,7 +311,7 @@ impl Expr {
                 start.iter().chain(end).for_each(|e| f(e));
             }
             ExprKind::Match { scrut, .. } => f(scrut),
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Unit | ExprKind::Nbt(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Rel { .. } | ExprKind::Error => {}
+            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Ints(_) | ExprKind::Unit | ExprKind::Nbt(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Rel { .. } | ExprKind::Error => {}
         }
     }
 
@@ -352,7 +358,7 @@ impl Expr {
                     }
                 }
             }
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Unit | ExprKind::Nbt(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Rel { .. } | ExprKind::Error => {}
+            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Ints(_) | ExprKind::Unit | ExprKind::Nbt(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Rel { .. } | ExprKind::Error => {}
         }
     }
 

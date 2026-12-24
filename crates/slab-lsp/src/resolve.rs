@@ -314,6 +314,7 @@ impl ProjectState {
 
     /// Hover for what is not a name: keywords, literals, selectors, coordinates.
     fn token_hover(&self, module: usize, offset: usize) -> Option<String> {
+        use slab::syntax::ast::IncludeKind;
         use slab::syntax::token::Tok;
         let file = &self.sources.files[self.modules.get(module)?.file_idx];
         let (tokens, _) = slab::syntax::lexer::lex_tolerant(&file.text);
@@ -321,6 +322,7 @@ impl ProjectState {
         let text = file.text.get(t.span.start as usize..t.span.end as usize)?;
         match &t.tok {
             Tok::Kw(k) => Some(crate::help::keyword(*k).to_owned()),
+            Tok::Ident(w) if file.text.get(t.span.end as usize..)?.starts_with('!') && IncludeKind::from_name(w).is_some() => IncludeKind::from_name(w).map(crate::help::include),
             Tok::Ident(w) if matches!(w.as_str(), "task" | "start") => {
                 // only where the word means something: `task fn`, `start name`
                 let rest = file.text.get(t.span.end as usize..)?.trim_start();

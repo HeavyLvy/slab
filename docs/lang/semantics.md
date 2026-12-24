@@ -127,6 +127,15 @@ Both are expanded **before the checker runs** (`src/expand.rs`): the checker nev
 * **Visibility**: `pub selector` and `pub macro` are shared like functions: `import util::{near, heal};` or `import util::*;`. They are not reached as `util::near`. They share a namespace with the module's functions, globals, constants and types: a name may not be declared twice.
 * **Errors point at the call.** Everything pasted in gets the position of the use, so a mistake in a macro's body is reported on the line that used it (the message names the problem, not the macro).
 
+## Files (`include_words!`, `include_bytes!`, `include_str!`)
+
+Guide: `docs/guide/files.md`. The parser notes the call (`ExprKind::Include`), and `src/includes.rs` reads the file as soon as the module is parsed, so a missing file is reported like a missing module, for every version and also when nothing uses the value.
+
+* The path is a string literal and starts at the project folder (`project::project_dir`). `..`, an absolute path, `\\` and a link that leads out of the project are errors.
+* `include_str!` is a string constant like any other. The other two are a `list<int>` that stays one shared block of numbers (`Arc<[i32]>`) from the tree to `lower.rs`; no phase has a node per number.
+* They are allowed as the whole value of a `global`, or anywhere in a function. Inside a `const` or a larger constant of a `global` they are an error.
+* `slab build --watch` watches the files (`Project::includes`).
+
 ## No two names alike
 
 A name is never declared twice where both are visible. In a function, a variable (a parameter, a `let`, a `for` variable, a name bound by a pattern) cannot have the name of another variable that is visible there (shadowing is an error, not a feature), nor the name of an item of the module (a function, `global`, `const`, `objective`, type, imported name, `selector` or `macro`). Variables in separate blocks, or in separate loops, are different scopes and may share a name. A `selector` or `macro` cannot share its name with another item of its module, or with a name it imports, and neither can its parameters or the variables of its body. The variables of a macro's body live in the block the macro is pasted into, so one that is named like a variable already visible at the call is an error at the call.

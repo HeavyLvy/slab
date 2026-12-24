@@ -16,6 +16,7 @@ pub mod flow;
 pub mod fmt;
 pub mod gamedata;
 pub mod ids;
+pub mod includes;
 pub mod lint;
 pub mod lower;
 pub mod manifest;

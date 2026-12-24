@@ -23,7 +23,7 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 |---|---|
 | `-o`, `--out DIR` | write the data pack folder here (default: `<project>/build/<namespace>`, or `<project>/build/<version>/<namespace>` in a project for several versions). An existing folder is replaced. With `--all`, `DIR/<version>` for each. |
 | `--zip` | also write `DIR.zip` |
-| `-w`, `--watch` | keep running and build again whenever a source file is saved, added or removed. Errors are shown and watching goes on. Ctrl+C stops it. |
+| `-w`, `--watch` | keep running and build again whenever a source file or an [included file](../guide/files.md) is saved, added or removed. Errors are shown and watching goes on. Ctrl+C stops it. |
 | `--namespace NAME` | the data pack namespace (default: from `Slab.toml`, else the directory's name) |
 | `--description TEXT` | the description shown by `/datapack list` |
 | `--minecraft VERSION` | the game version to build for: `1.21.1`, `26.1`, `26.2`, `26.3` or `26.4` (default: the newest one `Slab.toml` lists, else the newest) |
