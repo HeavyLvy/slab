@@ -37,6 +37,7 @@ Slab.toml + src/main.slab + modules --project.rs--> parsed modules --syntax--> -
 | lex + parse (first error only) | `src/syntax/`, `src/diag.rs` | `docs/lang/syntax.md` |
 | keep the code of the Minecraft version being built (`#[minecraft(..)]`) | `src/versions.rs` | `docs/lang/versions.md` |
 | name resolution, types, flow checks -> HIR | `src/sema/` | `docs/lang/semantics.md`, `modules.md` |
+| every id exists in the version being built (data: `src/gamedata/ids.txt`, written by `tools/gamedata.py`) | `src/ids.rs`, `src/gamedata.rs` | `docs/lang/ids.md` |
 | HIR -> IR (break/continue, loops, structs, builtins, modules -> flat names) | `src/codegen.rs` | `docs/lang/codegen.md` |
 | IR -> typed commands (scoreboard/storage runtime model, recursion stack, scope cleanup, `_uninstall`) | `src/ir.rs`, `src/lower.rs` | `docs/lang/ir.md`, `docs/lang/memory.md` |
 | typed Minecraft commands/JSON, validation, output | `src/datapack/` | `docs/mc/` |

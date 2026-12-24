@@ -648,7 +648,7 @@ impl<'a> Checker<'a> {
                         if Word::new(&name.name).is_err() {
                             self.error(name.span, "invalid objective name");
                         }
-                        self.objectives.push(ObjectiveDef { name: name.name.clone(), module: mi, criteria: crit });
+                        self.objectives.push(ObjectiveDef { name: name.name.clone(), module: mi, criteria: crit, span: criteria.span });
                     }
                 }
                 ast::ItemKind::Import(_) => {}
@@ -2698,7 +2698,7 @@ impl<'a> Checker<'a> {
                     self.error(e.span, format!("invalid dimension id: {}", err.message()));
                     return None;
                 }
-                CtxClause::In(s)
+                CtxClause::In(s, e.span)
             }
             K::Positioned([x, y, z]) => CtxClause::Positioned([self.coord_operand(x), self.coord_operand(y), self.coord_operand(z)]),
             K::Facing([x, y, z]) => CtxClause::Facing([self.coord_operand(x), self.coord_operand(y), self.coord_operand(z)]),

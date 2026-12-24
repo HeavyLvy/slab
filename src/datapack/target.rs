@@ -1,7 +1,7 @@
 //! The Minecraft versions a pack can be built for, and the data pack format each one reads.
 //!
 //! Every version here is one `tools/verify_all.sh` runs slab's packs on, on a real server
-//! (`docs/mc/05-verified-by-slab.md`). To add one: add it to [`TARGETS`], make that script pass,
+//! (`docs/mc/05-verified-by-slab.md`). To add one: add it to [`TARGETS`], run `tools/gamedata.py`, make the script pass,
 //! and write what is different in `docs/mc/`.
 
 use std::fmt;

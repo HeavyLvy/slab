@@ -18,6 +18,7 @@
   - [Tasks: loops that take many ticks](lang/tasks.md)
   - [The standard library](lang/stdlib.md)
   - [Several Minecraft versions](lang/versions.md)
+  - [Ids are checked](lang/ids.md)
 
 # Reference
 

@@ -11,6 +11,8 @@ pub mod diag;
 pub mod ir;
 pub mod expand;
 pub mod fmt;
+pub mod gamedata;
+pub mod ids;
 pub mod lint;
 pub mod lower;
 pub mod manifest;

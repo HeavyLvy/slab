@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::codegen;
+use crate::ids;
 use crate::cost;
 use crate::datapack::{DataPack, ResourceLocation, TARGETS, Target, Word};
 use crate::diag::{Diagnostic, Severity, SourceMap};
@@ -151,11 +152,14 @@ impl Loaded {
         let selected = versions::select(&self.project.modules, target);
         let mut lints = lint_warnings(&self.project, &lint_rules(&self.project_dir, self.manifest.as_ref()));
         let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
-            Ok(mut checked) if selected.errors.is_empty() => {
-                checked.warnings.append(&mut lints);
-                return Ok(checked);
+            Ok(mut checked) => {
+                let missing = ids::check(&checked.hir, target, self.manifest.as_ref().map_or(&[], |m| &m.uses));
+                if selected.errors.is_empty() && missing.is_empty() {
+                    checked.warnings.append(&mut lints);
+                    return Ok(checked);
+                }
+                (missing, checked.warnings)
             }
-            Ok(checked) => (Vec::new(), checked.warnings),
             Err(report) => (report.errors, report.warnings),
         };
         selected.explain(&mut errors);
@@ -186,6 +190,11 @@ pub fn targets(entry: &Path) -> Result<Vec<Target>, CompileError> {
 /// [`targets`] for the language server: the newest version when `Slab.toml` cannot be read.
 pub fn targets_for(root: &Path) -> Vec<Target> {
     project_manifest(root).ok().and_then(|(_, m)| listed(m.as_ref()).ok()).unwrap_or_else(|| vec![Target::LATEST])
+}
+
+/// `uses` in `Slab.toml`, for the language server: the packs whose ids are not checked.
+pub fn uses_for(root: &Path) -> Vec<String> {
+    project_manifest(root).ok().and_then(|(_, m)| m).map(|m| m.uses).unwrap_or_default()
 }
 
 /// The style warnings of the project's own modules (not the library's).

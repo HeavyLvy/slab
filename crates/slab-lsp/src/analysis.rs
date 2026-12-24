@@ -655,7 +655,7 @@ fn visit_hir_stmt(s: &HirStmt, offset: usize, best: &mut Option<(u32, HirExpr)>)
             for c in clauses {
                 match c {
                     shir::CtxClause::As(e) | shir::CtxClause::At(e) | shir::CtxClause::RotatedAs(e) => visit_hir_expr(e, offset, best),
-                    shir::CtxClause::In(_) | shir::CtxClause::Align(_) | shir::CtxClause::Anchored(_) => {}
+                    shir::CtxClause::In(..) | shir::CtxClause::Align(_) | shir::CtxClause::Anchored(_) => {}
                     shir::CtxClause::Positioned(es) | shir::CtxClause::Facing(es) => {
                         for e in es {
                             visit_hir_expr(e, offset, best);

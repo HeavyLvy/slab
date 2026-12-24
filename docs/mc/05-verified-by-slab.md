@@ -161,3 +161,10 @@ Results read back with `scoreboard players get` / `data get` (`--checks`), all 2
 * **Not there**: `/rotate`, `setblock .. strict`, `compute`, `min_format`, game rules with ids (`gamerule minecraft:advance_time` does not load, `doDaylightCycle` does).
 * `tp @s ~ ~ ~ <yaw> <pitch>` and `tp @s ~ ~ ~ facing entity <e>` set the same rotation as `rotate`. A pig stays in its boat. For players the game is said to end riding (UNVERIFIED: the test server has no players).
 * Console: `Test passed, count: 3` (since 26.1 `Count: 3`), `The time is 6` (since 26.1 `The game time is 6`), and no `System chat:` in front of answers.
+
+## Ids a command refuses although they exist (all versions)
+
+Every id of these registries was tried in a function on each server: `summon`, `@e[type=..]`, `effect give`, `particle`, `setblock`, `execute in` and `scoreboard objectives add` with every statistic.
+
+* **`summon`** of `player` and `fishing_bobber`: `Can't summon entity of type ..` when it runs. The function loads.
+* **`particle` without options** stops the function from loading for `block`, `block_marker`, `dust`, `dust_color_transition`, `dust_pillar`, `entity_effect`, `falling_dust`, `item`, `sculk_charge`, `shriek` and `vibration`; since 26.1 also `block_crumble`, `flash`, `tinted_leaves` and `trail`; since 26.2 `geyser`, `geyser_base`, `geyser_plume` and `geyser_poof`; since 26.4 `current_down`.

@@ -36,6 +36,7 @@ strict-commands = false
 | `description` | Shown by `/datapack list`. |
 | `namespace` | The pack's namespace, when it should differ from the name. Lowercase letters, digits and `_ - . +`. It is the prefix of everything the pack creates (`<namespace>:boot`, the scoreboard objective `<namespace>`, the storage `<namespace>:vars`). |
 | `minecraft` | The game version the pack is for, or a list of them on one line: `1.21.1`, `26.1`, `26.2`, `26.3` and `26.4` (a patch release such as `26.4.1` counts as its family). `slab build` and `slab test` use the newest one unless told otherwise, and `slab check` covers all of them: see [Several Minecraft versions](../lang/versions.md). The version sets the data pack format in `pack.mcmeta` (101.1, 107.1, 121.0 and 129.0). Default: the newest, `26.4`. |
+| `uses` | Mods and other data packs whose ids the code names, as a list of namespaces: `["create"]`. slab [checks the ids of Minecraft itself](../lang/ids.md); the ids of these are allowed without a check. |
 
 ## `[build]`
 

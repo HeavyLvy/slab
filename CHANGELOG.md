@@ -4,6 +4,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **Ids are checked**: `summon("minecraft:cwo", ..)` is an error with "did you mean `minecraft:cow`?", and an effect that is new in 26.4 is an error when building for 26.3. It covers blocks, effects, entity types and their tags, particles, dimensions and what objectives count, also when the id comes through a parameter, a constant or a list. **Ids of mods and other packs now have to be allowed** in `Slab.toml`: `uses = ["create"]`.
 - **Minecraft 1.21.1**, the version many modpacks use: `minecraft = ["1.21.1", "26.4"]`. The same code builds for both. What 1.21.1 cannot do (text with a line break outside `print`) is an error with the line.
 - **Minecraft 26.4**, and it is now the version a project gets when `Slab.toml` names none. 26.1 and 26.2 are checked on real servers too, so building for them no longer warns.
 - **Several versions from one project**: `minecraft = ["26.3", "26.4"]` in `Slab.toml`. `slab build` and `slab test` use the newest, `--minecraft 26.3` picks one, `--all` does every one, and `slab check` and the editor always look at all of them.
