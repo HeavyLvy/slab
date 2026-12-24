@@ -176,3 +176,10 @@ Every id of these registries was tried in a function on each server: `summon`, `
 
 * **`summon`** of `player` and `fishing_bobber`: `Can't summon entity of type ..` when it runs. The function loads.
 * **`particle` without options** stops the function from loading for `block`, `block_marker`, `dust`, `dust_color_transition`, `dust_pillar`, `entity_effect`, `falling_dust`, `item`, `sculk_charge`, `shriek` and `vibration`; since 26.1 also `block_crumble`, `flash`, `tinted_leaves` and `trail`; since 26.2 `geyser`, `geyser_base`, `geyser_plume` and `geyser_poof`; since 26.4 `current_down`.
+
+## Limits of long commands and text (1.21.1 and 26.4)
+
+* **A command can have 2,000,000 characters** (characters, not bytes). One more, and its function does not load: `Command too long: 2000001 characters`.
+* **Text with more than 65,535 bytes is saved as an empty string.** It works until the world is saved; the log then says `Failed to write NBT String` with a `UTFDataFormatException`, and after a restart the text is gone. The bytes are those of Java's "modified UTF-8": 2 for a NUL, 6 for a character outside the basic plane such as an emoji.
+* `data modify .. l append from storage .. a[]` puts every number of the int array `a` at the end of the list `l`. The result is equal to a list literal with the same numbers.
+* 4 MB of numbers as int arrays in 64 functions add 0.1 s to `/reload` and 13 MB to the memory of the pack; as lists 28 MB. Pieces of 16,384 to 262,144 numbers load equally fast; one function with everything takes 0.4 s, because the game reads functions in parallel.

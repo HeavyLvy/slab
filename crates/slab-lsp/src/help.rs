@@ -1,6 +1,7 @@
 //! Hover texts for the parts of the language that are not names: keywords, attributes,
 //! literals, selectors and coordinates.
 
+use slab::syntax::ast::IncludeKind;
 use slab::syntax::token::{Kw, RelKind, Tok};
 
 /// One line about a keyword, with the shape it is used in.
@@ -46,6 +47,16 @@ pub fn contextual(word: &str) -> Option<&'static str> {
         "start" => "```slab\nstart ring(player);\n```\nLaunches a `task fn` and returns at once; the task runs from the next tick, a slice per tick, until it finishes. Starting a task that is still running begins it over.",
         _ => return None,
     })
+}
+
+/// What `include_words!` and the like do.
+pub fn include(kind: IncludeKind) -> String {
+    let (ty, what) = match kind {
+        IncludeKind::Str => ("str", "The text of a file (UTF-8, at most 65,535 bytes)."),
+        IncludeKind::Bytes => ("list<int>", "The bytes of a file, 0 to 255 each."),
+        IncludeKind::Words => ("list<int>", "The bytes of a file, 4 in each number (the lowest first)."),
+    };
+    format!("```slab\n{}!(\"data/file\") -> {ty}\n```\n{what} The file is read while the pack is built. The path starts at the project folder.", kind.name())
 }
 
 /// What an attribute does.

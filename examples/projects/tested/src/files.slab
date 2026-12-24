@@ -1,0 +1,98 @@
+//! Files that became values while the pack was built (`include_words!`, `include_bytes!`,
+//! `include_str!`). `data/words.bin` holds the numbers `i * -1640531535` for i below 3000, and
+//! `data/bytes.bin` the 70,000 bytes `(i * 7 + i / 256) % 256`: more than fit in one function.
+
+import std::*;
+import testing::*;
+
+struct Rom { data: list<int>, name: str }
+
+global words: list<int> = include_words!("data/words.bin");
+global bytes: list<int> = include_bytes!("data/bytes.bin");
+global few: list<int> = include_bytes!("data/few.bin");
+global rows: list<list<int>> = [];
+const LINE: str = include_str!("data/line.txt");
+
+fn word(i: int) -> int { return i * -1640531535; }
+fn byte(i: int) -> int { return (i * 7 + i / 256) % 256; }
+
+#[test]
+fn every_word_is_there() {
+    assert_eq(words.len(), 3000, "how many");
+    let mut wrong = 0;
+    for i in 0..3000 {
+        if words[i] != word(i) { wrong += 1; }
+    }
+    assert_eq(wrong, 0, "wrong words");
+}
+
+#[test]
+fn a_file_longer_than_one_function() {
+    assert_eq(bytes.len(), 70000, "how many");
+    assert_eq(bytes[0], 0, "first");
+    assert_eq(bytes[65535], byte(65535), "the end of the first piece");
+    assert_eq(bytes[65536], byte(65536), "the start of the second");
+    assert_eq(bytes[-1], byte(69999), "last");
+    let mut wrong = 0;
+    let mut i = 3;
+    while i < 70000 {
+        if bytes[i] != byte(i) { wrong += 1; }
+        i += 97;
+    }
+    assert_eq(wrong, 0, "wrong bytes");
+}
+
+#[test]
+fn it_is_a_list_like_any_other() {
+    assert(few == [0, 1, 127, 128, 255], "bytes are 0 to 255");
+    few.push(7);
+    assert_eq(few.pop().unwrap_or(0), 7, "push and pop");
+    let mut total = 0;
+    for b in few { total += b; }
+    assert_eq(total, 511, "a loop over it");
+    // also when it was put together from pieces
+    words.push(5);
+    words.insert(0, 9);
+    assert_eq(words.len(), 3002, "longer");
+    assert_eq(words[0], 9, "inserted");
+    assert_eq(words[1], 0, "moved up");
+    assert_eq(words.pop().unwrap_or(0), 5, "taken out");
+    words[2] = 4;
+    assert_eq(words[2], 4, "written");
+}
+
+#[test]
+fn reading_it_again_undoes_changes() {
+    words[1] = 0;
+    words.pop();
+    words = include_words!("data/words.bin");
+    assert_eq(words.len(), 3000, "complete");
+    assert_eq(words[1], word(1), "as in the file");
+    let other = include_words!("data/words.bin");
+    assert(other == words, "two lists of the same file");
+}
+
+fn count(xs: list<int>) -> int { return xs.len(); }
+
+#[test]
+fn inside_other_values_and_as_an_argument() {
+    let rom = Rom { data: include_words!("data/words.bin"), name: "rom" };
+    assert_eq(rom.data.len(), 3000, "in a struct");
+    assert_eq(rom.data[2999], word(2999), "in a struct, the last");
+    assert(rom.name == "rom", "the field after it");
+    rows = [];
+    rows.push(include_words!("data/words.bin"));
+    rows.push(include_bytes!("data/few.bin"));
+    assert_eq(rows.len(), 2, "two rows");
+    assert_eq(rows[0].len(), 3000, "in a list");
+    assert_eq(rows[1][4], 255, "a short one in a list");
+    assert_eq(count(include_words!("data/words.bin")), 3000, "as an argument");
+}
+
+#[test]
+fn text_from_a_file() {
+    assert(LINE == "cost: $(5) \"quoted\" \\ end", "one line, with the characters that are special in commands");
+    #[minecraft(">=26.1")] {
+        assert(include_str!("data/lines.txt") == "one\ntwo\n", "two lines");
+    }
+}

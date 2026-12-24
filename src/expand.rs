@@ -60,6 +60,10 @@ pub fn expand(modules: &[ModuleInput]) -> Option<(Vec<Program>, Vec<Diagnostic>)
             };
             let what = if matches!(kind, DefKind::Selector(_)) { "selector" } else { "macro" };
             let mut error = |msg: String| errors.push(Diagnostic::new(msg, name.span).in_file(m.file));
+            if IncludeKind::from_name(&name.name).is_some() {
+                error(format!("`{}!` is part of the language, so nothing else can have that name", name.name));
+                continue;
+            }
             if own.contains_key(&name.name) {
                 error(format!("{what} `{}` is declared twice", name.name));
                 continue;
@@ -400,6 +404,7 @@ impl Visitor for Subst<'_> {
             }
             ExprKind::Compound(fields) => fields.iter_mut().for_each(|f| f.name_span = self.span),
             ExprKind::Field { name, .. } => self.ident(name),
+            ExprKind::Include(i) => (i.name_span, i.path_span) = (self.span, self.span),
             ExprKind::Selector(lit) => lit.args.iter_mut().for_each(|a| a.span = self.span),
             ExprKind::Match { arms, .. } => {
                 for a in arms {
@@ -487,6 +492,21 @@ pub(crate) trait Visitor {
 
     fn stmt(&mut self, s: &mut Stmt) {
         walk_stmt(self, s);
+    }
+}
+
+/// Every expression in the items of a program, those in macros included.
+pub(crate) fn walk_items<V: Visitor + ?Sized>(v: &mut V, p: &mut Program) {
+    for item in &mut p.items {
+        match &mut item.kind {
+            ItemKind::Fn(f) => v.block(&mut f.body),
+            ItemKind::Impl(i) => i.methods.iter_mut().for_each(|m| v.block(&mut m.decl.body)),
+            ItemKind::Global(d) | ItemKind::Const(d) => v.expr(&mut d.init),
+            ItemKind::Objective { criteria, .. } => v.expr(criteria),
+            ItemKind::Macro(m) => v.block(&mut m.body),
+            ItemKind::Selector(s) => s.lit.args.iter_mut().flat_map(|a| &mut a.holes).for_each(|h| v.expr(h)),
+            ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Import(_) => {}
+        }
     }
 }
 
@@ -611,6 +631,6 @@ pub(crate) fn walk_expr<V: Visitor + ?Sized>(v: &mut V, e: &mut Expr) {
                 }
             }
         }
-        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Ident(_) | ExprKind::Path { .. } | ExprKind::Unit | ExprKind::Error | ExprKind::Rel { .. } => {}
+        ExprKind::Int(_) | ExprKind::Float(_) | ExprKind::Bool(_) | ExprKind::Str(_) | ExprKind::Ident(_) | ExprKind::Path { .. } | ExprKind::Include(_) | ExprKind::Unit | ExprKind::Error | ExprKind::Rel { .. } => {}
     }
 }

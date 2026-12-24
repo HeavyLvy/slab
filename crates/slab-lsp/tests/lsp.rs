@@ -719,3 +719,29 @@ fn ids_of_mods_are_completed() {
     let items = completion::completions(&ws, &uri, main.find("cogw").unwrap() + 4).unwrap();
     assert_eq!(items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["create:cogwheel"]);
 }
+
+#[test]
+fn included_files_are_checked_explained_and_completed() {
+    let main = "global rom: list<int> = include_words!(\"data/rom.bin\");\nglobal b: list<int> = include_bytes!(\"data/no.bin\");\nfn f() -> int { return rom[1]; }\n";
+    let d = Dir::new("include", &[("Slab.toml", "[project]\nname = \"p\"\n"), ("data/rom.bin", "abcdefgh"), ("data/deep/x", ""), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    let publishes = ws.open(&uri, main, 1);
+    let msgs: Vec<&str> = publishes[0].diagnostics.iter().map(|x| x.message.as_str()).collect();
+    assert_eq!(msgs.len(), 1, "{msgs:?}");
+    assert!(msgs[0].contains("cannot find the file `data/no.bin`"), "{msgs:?}");
+    {
+        let (state, _, module) = ws.locate(&uri).unwrap();
+        let hover = state.hover(module.unwrap(), main.find("include_words").unwrap() + 3).expect("hover");
+        assert!(hover.contains("4 in each number"), "{hover}");
+    }
+    let labels = |ws: &Workspace, text: &str| -> Vec<String> { completion::completions(ws, &uri, text.find('|').unwrap()).unwrap_or_default().into_iter().map(|i| i.label).collect() };
+    for (typed, want) in [("data/", vec!["deep/", "rom.bin"]), ("data/deep/", vec!["x"]), ("", vec!["Slab.toml", "data/", "src/"]), ("../", vec![])] {
+        let text = format!("global rom: list<int> = include_words!(\"{typed}|\");\n");
+        ws.change(&uri, &text.replace('|', ""), 2);
+        assert_eq!(labels(&ws, &text), want, "{typed}");
+    }
+    let text = "fn f() { let x = |; }\n";
+    ws.change(&uri, &text.replace('|', ""), 3);
+    assert!(labels(&ws, text).contains(&"include_str!".to_owned()));
+}

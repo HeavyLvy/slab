@@ -9,6 +9,7 @@
 - [Structs, enums and match](guide/data.md)
 - [Talking to Minecraft](guide/minecraft.md)
 - [Selectors and macros of your own](guide/reuse.md)
+- [Files in the pack](guide/files.md)
 - [Testing in a real server](guide/testing.md)
 - [Going deeper]()
   - [Projects and modules](lang/modules.md)

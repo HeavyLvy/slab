@@ -66,7 +66,8 @@ The rules are simple, and a little different from a function:
 * **The body is a block of its own.** A `let` inside it does not exist after the call. Since no two names may be
   alike, a variable in the body that has the name of a variable you can already see at the call is an error at
   the call: give the macro's variables unusual names.
-* **A macro is statements**, not a value. It cannot be used inside an expression.
+* **A macro is statements**, not a value. It cannot be used inside an expression. (`include_words!("file")` and its
+  relatives look alike and are values; they are [part of the language](files.md).)
 * A macro may use other macros and selectors (but not itself: a macro that calls itself is an error).
 
 Macros are good for repeating *shapes*: the same three commands for different targets, a loop over a selector,

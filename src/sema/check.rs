@@ -1735,7 +1735,12 @@ impl<'a> Checker<'a> {
             let (d, m) = self.global_decls[gi];
             self.cur = m;
             let ty = self.globals[gi].ty.clone();
-            if let Some((v, vt)) = self.const_expr(&d.init, Some(&ty)) {
+            let init = match &d.init.kind {
+                // not a constant like others: every use of a constant would copy the whole file
+                ast::ExprKind::Include(ast::Include { data: Some(ast::IncludeData::Ints(v)), .. }) => Some((ConstVal::Ints(v.clone()), Ty::List(Box::new(Ty::Int)))),
+                _ => self.const_expr(&d.init, Some(&ty)),
+            };
+            if let Some((v, vt)) = init {
                 if vt.compatible(&ty) {
                     self.globals[gi].init = v;
                 } else {
@@ -1813,6 +1818,14 @@ impl<'a> Checker<'a> {
             }
             K::Bool(b) => Some((ConstVal::Bool(*b), Ty::Bool)),
             K::Str(s) => Some((ConstVal::Str(s.clone()), Ty::Str)),
+            K::Include(i) => match i.data.as_ref()? {
+                ast::IncludeData::Text(s) => Some((ConstVal::Str(s.to_string()), Ty::Str)),
+                ast::IncludeData::Ints(_) => {
+                    let name = i.kind.name();
+                    self.error_hint(e.span, format!("`{name}!` can only be the whole value of a `global`, or be used in a function"), format!("`global data: list<int> = {name}!(\"{}\");`", i.path));
+                    None
+                }
+            },
             K::Float(text) => match self.decimal_type(expected) {
                 Some((id, digits)) => {
                     let name = self.structs[id.0].name.clone();
@@ -2030,6 +2043,7 @@ impl<'a> Checker<'a> {
             ConstVal::Int(n) => ExprKind::Int(*n),
             ConstVal::Bool(b) => ExprKind::Bool(*b),
             ConstVal::Str(s) => ExprKind::Str(s.clone()),
+            ConstVal::Ints(v) => ExprKind::Ints(v.clone()),
             ConstVal::List(vs) => {
                 let elem = match ty {
                     Ty::List(t) => (**t).clone(),
@@ -2885,6 +2899,12 @@ impl<'a> Checker<'a> {
             },
             K::Bool(b) => mk(ExprKind::Bool(*b), Ty::Bool),
             K::Str(s) => mk(ExprKind::Str(s.clone()), Ty::Str),
+            K::Include(i) => match &i.data {
+                Some(ast::IncludeData::Text(s)) => mk(ExprKind::Str(s.to_string()), Ty::Str),
+                Some(ast::IncludeData::Ints(v)) => mk(ExprKind::Ints(v.clone()), Ty::List(Box::new(Ty::Int))),
+                // reported when the file was read
+                None => Expr::error(span),
+            },
             K::Format(parts) => {
                 let mut out = Vec::new();
                 for p in parts {

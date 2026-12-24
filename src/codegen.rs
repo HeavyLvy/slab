@@ -21,6 +21,7 @@ use crate::commands;
 use crate::datapack::{self, Anchor, Arg, Axes, Clause, Command, Compound, Coord, Effect, HolderName, Hole, MacroCommand, Nbt, NbtPath, Num, Objective, Pos, ResourceLocation, Rotation, ScoreHolder, Scoreboard, Selector, TagAction, Word};
 use crate::diag::{Diagnostic, SourceMap, Span};
 use crate::ir;
+use crate::lower::is_long;
 use crate::sema::hir as h;
 use crate::sema::ty::Ty;
 use crate::syntax::ast::{AssignOp, BinOp as AstBin, UnOp as AstUn};
@@ -397,6 +398,7 @@ impl<'a> Gen<'a> {
             h::ConstVal::Int(n) => Nbt::Int(*n),
             h::ConstVal::Bool(b) => Nbt::Int(*b as i32),
             h::ConstVal::Str(s) => Nbt::String(s.clone()),
+            h::ConstVal::Ints(v) => Nbt::Ints(v.clone()),
             h::ConstVal::List(items) => Nbt::List(items.iter().map(|i| self.const_nbt(i)).collect()),
             h::ConstVal::Struct(id, vals) => {
                 let mut c = Compound::new();
@@ -913,6 +915,7 @@ impl<'a> Gen<'a> {
             h::ExprKind::Int(n) => ir::Expr::Int(*n),
             h::ExprKind::Bool(b) => ir::Expr::Bool(*b),
             h::ExprKind::Str(s) => ir::Expr::Data(Nbt::String(s.clone())),
+            h::ExprKind::Ints(v) => ir::Expr::Data(Nbt::Ints(v.clone())),
             h::ExprKind::Format(parts) => {
                 let parts = parts
                     .iter()
@@ -1317,6 +1320,8 @@ impl<'a> Gen<'a> {
             h::ExprKind::Int(n) => Nbt::Int(*n),
             h::ExprKind::Bool(b) => Nbt::Int(*b as i32),
             h::ExprKind::Str(s) => Nbt::String(s.clone()),
+            // a long one is put together in pieces, which a constant inside another cannot be
+            h::ExprKind::Ints(v) if !is_long(v) => Nbt::Ints(v.clone()),
             h::ExprKind::List(items) => Nbt::List(items.iter().map(|i| self.try_const(i)).collect::<Option<_>>()?),
             h::ExprKind::Struct { id, fields } => {
                 let mut c = Compound::new();

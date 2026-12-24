@@ -234,9 +234,9 @@ fn build(args: &[String]) -> ExitCode {
     if b.watch { watch(&b) } else { build_once(&b) }
 }
 
-/// The files a build reads: every `.slab` file under the source root, and `Slab.toml`, with
-/// their modification times and sizes. A change in this list means "build again".
-fn source_snapshot(path: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>, u64)> {
+/// The files a build reads: every `.slab` file under the source root, `Slab.toml` and the
+/// `includes`, with their modification times and sizes. A change in this list means "build again".
+fn source_snapshot(path: &Path, includes: &[PathBuf]) -> Vec<(PathBuf, Option<std::time::SystemTime>, u64)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let p = entry.path();
@@ -261,6 +261,7 @@ fn source_snapshot(path: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>, 
             files.push(manifest);
         }
     }
+    files.extend_from_slice(includes);
     files.sort();
     files
         .into_iter()
@@ -278,7 +279,8 @@ fn watch(b: &BuildArgs) -> ExitCode {
     let mut runs = 0;
     loop {
         // taken before the build, so a save during the build triggers the next one
-        let snapshot = source_snapshot(&b.path);
+        let includes = slab::project::included_files(&b.path);
+        let snapshot = source_snapshot(&b.path, &includes);
         runs += 1;
         let started = std::time::Instant::now();
         let status = build_once(b);
@@ -292,7 +294,7 @@ fn watch(b: &BuildArgs) -> ExitCode {
         }
         loop {
             std::thread::sleep(std::time::Duration::from_millis(250));
-            if source_snapshot(&b.path) != snapshot {
+            if source_snapshot(&b.path, &includes) != snapshot {
                 // an editor may write several files; let it finish before building
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 break;

@@ -119,7 +119,9 @@ primary     := INT | FLOAT | STRING | 'true' | 'false' | IDENT | SELECTOR | RELC
              | '{' [entry (',' entry)* [',']] '}'                  // anonymous compound: { a: 1, "b c": 2 }
              | [IDENT '::'] IDENT '{' [entry (',' entry)* [',']] '}'   // struct literal
              | IDENT '::' IDENT                                    // item of an imported module
+             | include '!' '(' STRING [','] ')'                    // a file of the project
              | 'f' STRING-WITH-HOLES                               // f-string: f"x = {expr}"
+include     := 'include_str' | 'include_bytes' | 'include_words'   // words only here, before `!(`
 entry       := (IDENT | STRING) ':' expr
 ```
 

@@ -1,6 +1,7 @@
 //! SNBT values and NBT paths (docs/mc/04-data-formats.md section 1, docs/mc/02-commands-core.md 2.4).
 
 use std::fmt::{self, Write};
+use std::sync::Arc;
 
 use super::dialect;
 use super::error::{Check, Result, bail};
@@ -54,6 +55,8 @@ pub enum Nbt {
     Double(f64),
     String(String),
     List(Vec<Nbt>),
+    /// A list of ints, as [`Nbt::List`] writes it, that is shared instead of copied.
+    Ints(Arc<[i32]>),
     Compound(Compound),
     ByteArray(Vec<i8>),
     IntArray(Vec<i32>),
@@ -213,6 +216,11 @@ impl fmt::Display for Nbt {
             Nbt::Double(v) => write!(f, "{v}d"),
             Nbt::String(s) => write_quoted(f, s),
             Nbt::List(items) => {
+                f.write_char('[')?;
+                write_list(f, items, |f, v| write!(f, "{v}"))?;
+                f.write_char(']')
+            }
+            Nbt::Ints(items) => {
                 f.write_char('[')?;
                 write_list(f, items, |f, v| write!(f, "{v}"))?;
                 f.write_char(']')
