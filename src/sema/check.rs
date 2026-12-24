@@ -111,6 +111,11 @@ enum ValueSym {
     Variant(EnumId, usize),
 }
 
+/// Whether a name is spelled like a constant or a variant, not like a variable.
+fn is_item_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_uppercase())
+}
+
 /// What a module can see: its own items, module aliases and imported items.
 struct ModScope<'a> {
     name: String,
@@ -2315,16 +2320,20 @@ impl<'a> Checker<'a> {
         let mut out: Vec<MatchArm> = Vec::new();
         let mut result: Option<Ty> = expected.filter(|t| !t.is_error() && **t != Ty::Unit).cloned();
         let mut rows: Vec<Vec<Pat>> = Vec::new();
+        // after a wrong pattern, what the arms cover is not known
+        let mut unknown = scrut.ty.is_error();
         for arm in arms {
             self.fctx().scopes.push(HashMap::new());
             let mut names = Vec::new();
+            let errors = self.errors.len();
             let pat = match arm.pat {
                 Some(p) => self.pattern(p, &scrut.ty, &mut names),
                 None => Pat::Wild,
             };
+            unknown |= self.errors.len() > errors;
             let guard = arm.guard.map(|g| self.expect_bool(g));
             // an arm that can never run: the rows before it already cover everything it matches
-            if !scrut.ty.is_error() && arm.pat.is_some() && !matching::useful(&rows, std::slice::from_ref(&pat), std::slice::from_ref(&scrut.ty), &variants) {
+            if !unknown && arm.pat.is_some() && !matching::useful(&rows, std::slice::from_ref(&pat), std::slice::from_ref(&scrut.ty), &variants) {
                 self.warn(arm.pat.map_or(arm.span, |p| p.span), "unreachable pattern: an earlier arm already matches everything this one does");
             }
             let (body, value) = match arm.body {
@@ -2354,12 +2363,12 @@ impl<'a> Checker<'a> {
                 }
             };
             self.fctx().scopes.pop();
-            if guard.is_none() && !scrut.ty.is_error() {
+            if guard.is_none() && !unknown {
                 rows.push(vec![pat.clone()]);
             }
             out.push(MatchArm { pat, guard, body, value });
         }
-        if !scrut.ty.is_error()
+        if !unknown
             && let Some(w) = matching::witness(&rows, std::slice::from_ref(&scrut.ty), &variants)
         {
             let what = w.first().cloned().unwrap_or_else(|| "_".to_owned());
@@ -2408,12 +2417,26 @@ impl<'a> Checker<'a> {
             }
             P::Ident(id) => match self.lookup_value(&id.name) {
                 Some(ValueSym::Variant(eid, vi)) => self.variant_pattern(eid, vi, &[], false, p.span, ty, names),
+                Some(ValueSym::Const(ci)) => self.const_pattern(ci, &id.name, p.span, ty),
+                // as a new variable it would match everything, which is never what a typo means
+                _ if is_item_name(&id.name) => {
+                    self.error_hint(p.span, format!("cannot find a constant or variant named `{}`", id.name), "a variant is written `Enum::Variant`; a name for the matched value starts with a lower-case letter");
+                    Pat::Wild
+                }
                 _ => self.binding(id, ty, names),
             },
             P::Variant { module, name, fields, parens } => {
                 let found = match module {
                     Some(m) => match self.variant_path(m, name) {
                         Some(found) => found,
+                        None if fields.is_empty() && !*parens && self.find_module(&m.name).is_some() => match self.qualified_value(m, name) {
+                            Some(ValueSym::Const(ci)) => return self.const_pattern(ci, &name.name, p.span, ty),
+                            Some(_) => {
+                                self.error(p.span, format!("`{}::{}` is not a constant or an enum variant", m.name, name.name));
+                                None
+                            }
+                            None => None,
+                        },
                         None => {
                             self.error(p.span, format!("`{}::{}` is not an enum variant", m.name, name.name));
                             None
@@ -2449,6 +2472,26 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A constant used as a pattern stands for its value.
+    fn const_pattern(&mut self, ci: usize, name: &str, span: Span, ty: &Ty) -> Pat {
+        let Some((value, vty)) = self.force_const(ci, span) else { return Pat::Wild };
+        let pat = match value {
+            ConstVal::Int(n) => Pat::Int(n),
+            ConstVal::Bool(b) => Pat::Bool(b),
+            ConstVal::Str(s) => Pat::Str(s),
+            _ => {
+                let msg = format!("the constant `{name}` is a `{}`, which cannot be a pattern", self.tn(&vty));
+                self.error_hint(span, msg, "only `int`, `bool` and `str` constants can; compare in a guard instead: `x if x == ..`");
+                return Pat::Wild;
+            }
+        };
+        if vty != *ty {
+            self.mismatch(span, ty, &vty);
+            return Pat::Wild;
+        }
+        pat
+    }
+
     fn binding(&mut self, id: &'a ast::Ident, ty: &Ty, names: &mut Vec<String>) -> Pat {
         if names.contains(&id.name) {
             self.error(id.span, format!("`{}` is bound twice in this pattern", id.name));
@@ -2460,7 +2503,7 @@ impl<'a> Checker<'a> {
     /// Declares the names of a pattern that could not be checked.
     fn declare_pattern_names(&mut self, p: &'a ast::Pattern, names: &mut Vec<String>) {
         match &p.kind {
-            ast::PatKind::Ident(id) if !matches!(self.lookup_value(&id.name), Some(ValueSym::Variant(..))) => {
+            ast::PatKind::Ident(id) if !is_item_name(&id.name) && !matches!(self.lookup_value(&id.name), Some(ValueSym::Variant(..) | ValueSym::Const(_))) => {
                 self.binding(id, &Ty::Error, names);
             }
             ast::PatKind::Variant { fields, .. } => fields.iter().for_each(|f| self.declare_pattern_names(f, names)),

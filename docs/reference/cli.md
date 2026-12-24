@@ -38,7 +38,7 @@ Warnings are printed but do not fail the build. They include names that break th
 
 ## `slab check`
 
-Parses and type-checks without writing anything. Exit code 0 means no errors; warnings are printed.
+Reports every error `slab build` would, without writing anything. The `#[test]` functions are checked too. Exit code 0 means no errors; warnings are printed.
 
 ## `slab fmt`
 

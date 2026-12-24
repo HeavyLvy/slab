@@ -1,7 +1,7 @@
 //! IR -> data pack. All command text comes from `crate::datapack`; this module only decides
 //! *which* typed commands to build. Design notes: docs/lang/ir.md.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use crate::datapack::{
@@ -121,13 +121,22 @@ struct FnState {
     data_temps: Vec<bool>,
     next_block: u32,
     next_macro: u32,
-    /// Names of the Data locals/params, removed from storage whenever the function exits.
+    /// Names of the Data locals/params, removed from storage whenever the function exits. The ones
+    /// declared in a branch are not here: the branch removes them (`branches`).
     drop: Vec<String>,
+    /// The Data locals of each branch being lowered, the innermost last.
+    branches: Vec<Vec<String>>,
+    /// Inside a loop or a context block, or in a function that suspends: what is declared here may
+    /// already hold a value from an earlier trip or tick, and branches leave the cleanup to the
+    /// function.
+    repeats: bool,
+    /// Whether anything calls `<fn>/_drop`.
+    drop_called: bool,
 }
 
 impl FnState {
     fn new(name: &str) -> Self {
-        FnState { name: name.to_owned(), vars: HashMap::new(), declared: Vec::new(), int_temps: Vec::new(), data_temps: Vec::new(), next_block: 0, next_macro: 0, drop: Vec::new() }
+        FnState { name: name.to_owned(), vars: HashMap::new(), declared: Vec::new(), int_temps: Vec::new(), data_temps: Vec::new(), next_block: 0, next_macro: 0, drop: Vec::new(), branches: Vec::new(), repeats: false, drop_called: false }
     }
 }
 
@@ -279,6 +288,10 @@ fn collect_calls(stmts: &[Stmt], out: &mut Vec<String>) {
                 collect_calls(then, out);
                 collect_calls(els, out);
             }
+            Stmt::Switch { arms, default, .. } => {
+                arms.iter().for_each(|(_, body)| collect_calls(body, out));
+                collect_calls(default, out);
+            }
             Stmt::While { cond, body } => {
                 collect_calls_expr(cond, out);
                 collect_calls(body, out);
@@ -335,26 +348,54 @@ fn call_reachability(program: &Program, funcs: &HashMap<&str, &ir::Function>) ->
     Ok(out)
 }
 
-/// Names of the Data variables declared anywhere in `stmts` (the ones to drop at function exit).
-fn collect_data_locals(stmts: &[Stmt], out: &mut Vec<String>) {
+/// Whether the function can stop halfway and go on in a later tick.
+fn suspends(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|s| match s {
+        Stmt::Suspend => true,
+        Stmt::If { then, els, .. } => suspends(then) || suspends(els),
+        Stmt::Switch { arms, default, .. } => arms.iter().any(|(_, body)| suspends(body)) || suspends(default),
+        Stmt::While { body, .. } | Stmt::Context { body, .. } => suspends(body),
+        _ => false,
+    })
+}
+
+/// Names of the Data variables declared in `stmts` that are to be dropped at its end. Branches drop
+/// their own, except in a loop (`repeats`), where that would cost a command on every trip.
+fn collect_data_locals(stmts: &[Stmt], repeats: bool, out: &mut Vec<String>) {
     for s in stmts {
         match s {
             Stmt::Let { name, kind: Kind::Data, .. } => out.push(name.clone()),
             Stmt::ReadAt { dest, .. } => out.push(dest.clone()),
-            Stmt::If { then, els, .. } => {
-                collect_data_locals(then, out);
-                collect_data_locals(els, out);
+            Stmt::If { then, els, .. } if repeats => {
+                collect_data_locals(then, repeats, out);
+                collect_data_locals(els, repeats, out);
             }
-            Stmt::While { body, .. } | Stmt::Context { body, .. } => collect_data_locals(body, out),
+            Stmt::Switch { arms, default, .. } if repeats => {
+                arms.iter().for_each(|(_, body)| collect_data_locals(body, repeats, out));
+                collect_data_locals(default, repeats, out);
+            }
+            Stmt::While { body, .. } | Stmt::Context { body, .. } => collect_data_locals(body, true, out),
             _ => {}
         }
     }
+}
+
+/// How many tests of a [`Stmt::Switch`] go in one function. A failed test is cheap next to entering
+/// one more function: groups of 8 were as fast as anything on 48 arms, and halving was not faster.
+const GROUP: usize = 8;
+
+/// Neighbouring values of a [`Stmt::Switch`] that go to the same function (or do nothing).
+struct Piece {
+    lo: i32,
+    hi: i32,
+    to: Option<ResourceLocation>,
 }
 
 fn may_return(stmts: &[Stmt]) -> bool {
     stmts.iter().any(|s| match s {
         Stmt::Return(_) | Stmt::Suspend => true,
         Stmt::If { then, els, .. } => may_return(then) || may_return(els),
+        Stmt::Switch { arms, default, .. } => arms.iter().any(|(_, body)| may_return(body)) || may_return(default),
         Stmt::While { body, .. } => may_return(body),
         _ => false,
     })
@@ -568,19 +609,59 @@ impl<'a> Lower<'a> {
 
     /// Cleanup at a function exit: remove every Data local (docs/lang/memory.md).
     fn emit_drop(&mut self) -> R<()> {
-        match self.f.drop.len() {
-            0 => {}
-            1 => {
-                let name = self.f.drop[0].clone();
-                let loc = self.var_loc(&self.f.name.clone(), &name)?;
+        for names in self.f.branches.clone() {
+            self.drop_locals(&names)?;
+        }
+        let all = self.f.drop.clone();
+        if all.len() >= 2 && all.iter().all(|n| self.may_hold(n)) {
+            self.f.drop_called = true;
+            let id = ResourceLocation::new(&self.ns, &format!("{}/_drop", self.f.name))?;
+            self.emit(Command::call(id));
+            return Ok(());
+        }
+        self.drop_locals(&all)
+    }
+
+    /// Whether the local can hold a value here: it has been declared, or an earlier trip may have.
+    fn may_hold(&self, name: &str) -> bool {
+        self.f.repeats || self.f.vars.contains_key(name)
+    }
+
+    fn drop_locals(&mut self, names: &[String]) -> R<()> {
+        for name in names {
+            if self.may_hold(name) {
+                let loc = self.var_loc(&self.f.name.clone(), name)?;
                 self.drop_data(&loc);
-            }
-            _ => {
-                let id = ResourceLocation::new(&self.ns, &format!("{}/_drop", self.f.name))?;
-                self.emit(Command::call(id));
             }
         }
         Ok(())
+    }
+
+    /// The body of an `if` or a `match` arm, which removes its own Data locals at its end.
+    fn lower_branch(&mut self, body: &[Stmt]) -> R<()> {
+        if self.f.repeats {
+            return self.lower_stmts(body);
+        }
+        let mut own = Vec::new();
+        collect_data_locals(body, false, &mut own);
+        let declared = self.f.declared.len();
+        self.f.branches.push(own.clone());
+        self.lower_stmts(body)?;
+        self.f.branches.pop();
+        if !matches!(body.last(), Some(Stmt::Return(_))) {
+            self.drop_locals(&own)?;
+        }
+        // out of scope: a recursive call later on has nothing of it to save
+        self.f.declared.truncate(declared);
+        Ok(())
+    }
+
+    /// Lowers code that may run more than once in one call of the function.
+    fn repeated<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let outer = std::mem::replace(&mut self.f.repeats, true);
+        let result = f(self);
+        self.f.repeats = outer;
+        result
     }
 
     // ---- kinds
@@ -980,7 +1061,7 @@ impl<'a> Lower<'a> {
     /// `a && b` (is_and) or `a || b`, possibly negated.
     fn and_or(&mut self, is_and: bool, a: &Expr, b: &Expr, negate: bool) -> R<Cond> {
         if has_call(a) || has_call(b) {
-            err!("calls are not allowed inside && / || operands (no short circuit); hoist them into locals first");
+            err!("calls are not allowed inside && / || operands (the front end turns those into an `If`); hoist them into locals first");
         }
         // De Morgan: !(a && b) == !a || !b and !(a || b) == !a && !b
         let conjunction = is_and != negate;
@@ -1469,7 +1550,7 @@ impl<'a> Lower<'a> {
                 if may_return(body) {
                     err!("a context block cannot return (it may run once per entity)");
                 }
-                let blk = self.block(|s, _| s.lower_stmts(body))?;
+                let blk = self.block(|s, _| s.repeated(|s| s.lower_stmts(body)))?;
                 let mut e = Execute::new();
                 e.clauses = clauses.clone();
                 let cmd = e.run(Command::call(blk));
@@ -1508,6 +1589,7 @@ impl<'a> Lower<'a> {
             Stmt::LoopInfo(info) => self.pending_loop = Some(info.clone()),
             Stmt::BlockInfo(id) => self.pending_block = Some(*id),
             Stmt::Suspend => self.emit(Command::return_value(1)),
+            Stmt::Switch { on, arms, default } => self.lower_switch(on, arms, default)?,
             Stmt::While { cond, body } => self.lower_while(cond, body)?,
         }
         Ok(())
@@ -1801,13 +1883,13 @@ impl<'a> Lower<'a> {
                 for t in &c.temps {
                     self.free_int(t);
                 }
-                return self.lower_stmts(then);
+                return self.lower_branch(then);
             }
             CondKind::False => {
                 for t in &c.temps {
                     self.free_int(t);
                 }
-                return self.lower_stmts(els);
+                return self.lower_branch(els);
             }
             CondKind::Tests(t) => t,
         };
@@ -1815,7 +1897,7 @@ impl<'a> Lower<'a> {
             for t in &c.temps {
                 self.free_int(t);
             }
-            let blk = self.block(|s, _| s.lower_stmts(then))?;
+            let blk = self.block(|s, _| s.lower_branch(then))?;
             if let Some(id) = self.pending_block.take() {
                 self.info.slices.insert(id, blk.clone());
             }
@@ -1828,8 +1910,8 @@ impl<'a> Lower<'a> {
         for t in &c.temps {
             self.free_int(t);
         }
-        let then_blk = self.block(|s, _| s.lower_stmts(then))?;
-        let else_blk = self.block(|s, _| s.lower_stmts(els))?;
+        let then_blk = self.block(|s, _| s.lower_branch(then))?;
+        let else_blk = self.block(|s, _| s.lower_branch(els))?;
         let obj = self.obj.clone();
         let on = |negate| Test {
             negate,
@@ -1841,10 +1923,83 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
+    /// Each arm becomes a function of its own, and one more function jumps to the right one:
+    /// `execute if score .. matches .. run return run function <arm>` leaves it, so an arm costs
+    /// nothing for the ones after it.
+    fn lower_switch(&mut self, on: &str, arms: &[(Vec<i32>, Vec<Stmt>)], default: &[Stmt]) -> R<()> {
+        let on = self.var_holder(on)?;
+        let target = |s: &mut Self, body: &[Stmt]| if body.is_empty() { Ok(None) } else { s.block(|s, _| s.lower_branch(body)).map(Some) };
+        let mut values: BTreeMap<i32, Option<ResourceLocation>> = BTreeMap::new();
+        for (keys, body) in arms {
+            let to = target(self, body)?;
+            for k in keys {
+                values.entry(*k).or_insert_with(|| to.clone());
+            }
+        }
+        let rest = target(self, default)?;
+        // the whole range of an int as neighbouring pieces, each with where it goes
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut add = |lo: i64, hi: i64, to: &Option<ResourceLocation>| match pieces.last_mut() {
+            _ if lo > hi => {}
+            Some(p) if p.to == *to => p.hi = hi as i32,
+            _ => pieces.push(Piece { lo: lo as i32, hi: hi as i32, to: to.clone() }),
+        };
+        let mut next = i64::from(i32::MIN);
+        for (v, to) in &values {
+            let v = i64::from(*v);
+            add(next, v - 1, &rest);
+            add(v, v, to);
+            next = v + 1;
+        }
+        add(next, i64::from(i32::MAX), &rest);
+        let blk = self.block(|s, _| s.switch_pieces(&on, &pieces))?;
+        let returns = arms.iter().any(|(_, body)| may_return(body)) || may_return(default);
+        self.call_block(&[], &blk, returns)
+    }
+
+    /// Jumps to the piece `on` is in, knowing that it is in one of them.
+    fn switch_pieces(&mut self, on: &HolderName, pieces: &[Piece]) -> R<()> {
+        let jump = |to: &Option<ResourceLocation>| {
+            Command::Return(match to {
+                Some(f) => datapack::Return::Run(Box::new(Command::call(f.clone()))),
+                None => datapack::Return::Value(0),
+            })
+        };
+        let obj = self.obj.clone();
+        let when = |lo: i32, hi: i32, cmd: Command| {
+            let test = ScoreTest::Matches(match (lo, hi) {
+                (i32::MIN, _) => IntRange::at_most(hi),
+                (_, i32::MAX) => IntRange::at_least(lo),
+                _ if lo == hi => IntRange::exactly(lo),
+                _ => IntRange::between(lo, hi),
+            });
+            apply_tests(Command::execute(), &[Test { negate: false, cond: Condition::Score { target: fake(on), objective: obj.clone(), test } }]).run(cmd)
+        };
+        // where most pieces go needs no test: it is what is left
+        let most = pieces.iter().map(|p| &p.to).max_by_key(|to| pieces.iter().filter(|p| p.to == **to).count()).cloned().flatten();
+        let tested: Vec<&Piece> = pieces.iter().filter(|p| p.to != most).collect();
+        if tested.len() <= GROUP {
+            for p in tested {
+                self.emit(when(p.lo, p.hi, jump(&p.to)));
+            }
+            if most.is_some() {
+                self.emit(jump(&most));
+            }
+            return Ok(());
+        }
+        let size = pieces.len().div_ceil(GROUP).max(GROUP);
+        for group in pieces.chunks(size) {
+            let blk = self.block(|s, _| s.switch_pieces(on, group))?;
+            let last = &group[group.len() - 1];
+            self.emit(if last.hi == pieces[pieces.len() - 1].hi { jump(&Some(blk)) } else { when(pieces[0].lo, last.hi, jump(&Some(blk))) });
+        }
+        Ok(())
+    }
+
     fn lower_while(&mut self, cond: &Expr, body: &[Stmt]) -> R<()> {
         let info = self.pending_loop.take();
         // A constantly-false loop never runs; check up front without emitting anything.
-        let blk = self.block(|s, me| {
+        let blk = self.repeated(|s| s.block(|s, me| {
             let c = s.cond(cond, false)?;
             match c.kind {
                 CondKind::True => {}
@@ -1873,7 +2028,7 @@ impl<'a> Lower<'a> {
             // tail call: the loop is this function re-entering itself
             s.emit(Command::Return(datapack::Return::Run(Box::new(Command::call(me.clone())))));
             Ok(())
-        })?;
+        }))?;
         if let Some(info) = info {
             if let Some(slice) = info.slice {
                 self.info.slices.insert(slice, blk.clone());
@@ -1892,7 +2047,8 @@ impl<'a> Lower<'a> {
             self.declare(&p.name, p.kind)?;
         }
         let mut drop: Vec<String> = f.params.iter().filter(|p| p.kind == Kind::Data).map(|p| p.name.clone()).collect();
-        collect_data_locals(&f.body, &mut drop);
+        self.f.repeats = suspends(&f.body);
+        collect_data_locals(&f.body, self.f.repeats, &mut drop);
         self.f.drop = drop;
         self.lower_stmts(&f.body)?;
         if !matches!(f.body.last(), Some(Stmt::Return(_))) {
@@ -1901,7 +2057,7 @@ impl<'a> Lower<'a> {
         let mut func = datapack::Function::new();
         func.extend(std::mem::take(&mut self.out));
         self.pack.add_function(self.fn_id(&f.name)?, func)?;
-        if self.f.drop.len() >= 2 {
+        if self.f.drop_called {
             let mut d = datapack::Function::new();
             for name in self.f.drop.clone() {
                 let loc = self.var_loc(&f.name, &name)?;
@@ -2213,7 +2369,7 @@ mod tests {
             F::new("h").returns(Kind::Int).body(vec![Stmt::Return(Some(Expr::Int(1)))]),
             F::new("main").body(vec![Stmt::If { cond: call_in_and, then: vec![], els: vec![] }]),
         ])
-        .contains("no short circuit"));
+        .contains("calls are not allowed inside"));
         // returning a value from a function without a return type
         assert!(lower_err(vec![F::new("main").body(vec![Stmt::Return(Some(Expr::Int(1)))])]).contains("no return type"));
     }

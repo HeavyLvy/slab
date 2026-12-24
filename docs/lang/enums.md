@@ -82,7 +82,7 @@ let secs = match remaining {         // Option<int>
 if let Ok(n) = run_command("data get entity @s Health") { print(n); } else { print("failed"); }
 ```
 
-Patterns are `_`, a name, a literal (`int`, `bool`, `str`), `Variant(p, ..)` and `A | B`, nested as deep as you like. The checker proves the arms cover every case (`this match does not cover `None``) and warns about arms that can never run. Not yet: bindings inside `A | B`, `while let`, ranges in patterns (`1..5`), and patterns for structs or lists. `docs/lang/compiled-output.md` shows the commands a `match` becomes.
+Patterns are `_`, a name, a literal (`int`, `bool`, `str`), a constant of those types, `Variant(p, ..)` and `A | B`, nested as deep as you like. The checker proves the arms cover every case (`this match does not cover `None``) and warns about arms that can never run. Not yet: bindings inside `A | B`, `while let`, ranges in patterns (`1..5`), and patterns for structs or lists. `docs/lang/compiled-output.md` shows the commands a `match` becomes.
 
 ## Constants and globals
 

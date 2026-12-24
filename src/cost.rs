@@ -65,7 +65,8 @@ enum Group {
     /// `execute if|unless score <holder> <objective> matches 1 run function f`: the two sides
     /// of one stored test (`key`) exclude each other.
     Flag { key: String, then: bool },
-    /// `... if function f run return 1`: after `f` ran, the function returned.
+    /// `... if function f run return 1` or `execute if .. run return run function f` (a jump of a
+    /// `match`): after `f` ran, the function returned.
     Return,
 }
 
@@ -74,7 +75,7 @@ fn group_of(line: &str) -> Group {
     if let ["execute", polarity @ ("if" | "unless"), "score", holder, objective, "matches", "1", "run", "function", _] = words.as_slice() {
         return Group::Flag { key: format!("{holder} {objective}"), then: *polarity == "if" };
     }
-    if line.contains(" if function ") && line.contains(" run return") {
+    if line.contains(" if function ") && line.contains(" run return") || line.starts_with("execute if ") && line.contains(" run return run function ") {
         return Group::Return;
     }
     Group::None
@@ -163,7 +164,15 @@ pub fn estimate(pack: &DataPack, loops: &HashMap<ResourceLocation, LoopInfo>, en
     for (id, f) in pack.functions() {
         let text = f.render();
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).collect();
-        let calls = lines.iter().flat_map(|l| calls_in(l)).collect();
+        let mut calls: Vec<Call> = lines.iter().flat_map(|l| calls_in(l)).collect();
+        // the last line of a jump table runs only when none of the jumps before it did
+        if let [before @ .., last] = lines.as_slice()
+            && last.starts_with("return run function ")
+            && before.iter().any(|l| l.contains(" run return run function "))
+            && let Some(call) = calls.last_mut()
+        {
+            (call.conditional, call.group) = (true, Group::Return);
+        }
         bodies.insert(id.to_string(), (lines.len() as u64, calls));
     }
     let loops = loops.iter().map(|(k, v)| (k.to_string(), v)).collect();
@@ -190,6 +199,7 @@ mod tests {
         assert_eq!(group_of("execute if score #f t matches 1 run function t:b"), Group::Flag { key: "#f t".into(), then: true });
         assert_eq!(group_of("execute unless score #f t matches 1 run function t:b"), Group::Flag { key: "#f t".into(), then: false });
         assert_eq!(group_of("execute if score #a t matches 5.. if function t:b run return 1"), Group::Return);
+        assert_eq!(group_of("execute if score #a t matches 5 run return run function t:b"), Group::Return);
         assert_eq!(group_of("execute as @a run function t:b"), Group::None);
         assert_eq!(ids("execute if score #a t matches 1.. if function t:b run return 1"), [("t:b".to_owned(), true)]);
         assert!(ids("schedule function t:later 1t").is_empty());

@@ -1,0 +1,206 @@
+//! `match` on numbers (a jump, not a chain of tests), constants as patterns, and `&&` / `||` that
+//! stop early, against the real game.
+
+import std::*;
+import game::*;
+import testing::*;
+import codes;
+import codes::{STOP};
+
+const LOW: int = -2147483648;
+const HIGH: int = 2147483647;
+const YES: str = "yes";
+const ON: bool = true;
+
+global trace: str = "";
+global calls: int = 0;
+
+fn hit(answer: bool) -> bool {
+    calls += 1;
+    return answer;
+}
+
+/// Every arm returns.
+fn name_of(n: int) -> str {
+    match n {
+        LOW => return "low",
+        -7 => return "minus seven",
+        0 => return "zero",
+        1 | 2 | 3 => return "few",
+        codes::GO => return "go",
+        STOP => return "stop",
+        20 | 40 | 60 => return "tens",
+        21 => return "21",
+        22 => return "22",
+        23 => return "23",
+        24 => return "24",
+        HIGH => return "high",
+        other => return f"other {other}",
+    }
+}
+
+/// No arm returns, so the code after the match must run, and only one arm may.
+fn note(n: int) {
+    match n {
+        1 => trace += "a",
+        2 => {}
+        3 => { trace += "c"; trace += "C"; }
+        4 => trace += "d",
+        5 => trace += "e",
+        6 => trace += "f",
+        7 => trace += "g",
+        8 => trace += "h",
+        _ => trace += "?",
+    }
+    trace += ".";
+}
+
+/// Some arms return and some do not.
+fn mixed(n: int) -> int {
+    let mut out = 100;
+    match n {
+        1 => return 1,
+        2 => out += 2,
+        3 => { if out == 100 { return 3; } out = 0; }
+        4 => out += 4,
+        5 => return 5,
+        6 => out += 6,
+        _ => {}
+    }
+    return out;
+}
+
+/// A match used as a value, inside a recursive function.
+fn steps(n: int) -> int {
+    let here = match n { 0 => 0, 1 => 10, 2 => 20, 3 => 30, 4 => 40, 5 => 50, _ => -1 };
+    if n <= 0 { return here; }
+    return here + steps(n - 1);
+}
+
+#[test]
+fn numbers_jump_to_their_arm() {
+    let want = [[0, 1], [0, 2], [0, 3]];
+    assert_eq(want.len(), 3, "setup");
+    assert(name_of(LOW) == "low", "the smallest int");
+    assert(name_of(LOW + 1) == "other -2147483647", "next to the smallest");
+    assert(name_of(-7) == "minus seven", "-7");
+    assert(name_of(-6) == "other -6", "-6");
+    assert(name_of(0) == "zero", "0");
+    for i in 1..=3 { assert(name_of(i) == "few", "1 to 3"); }
+    assert(name_of(4) == "other 4", "4");
+    assert(name_of(10) == "go", "a constant of a module");
+    assert(name_of(11) == "stop", "an imported constant");
+    assert(name_of(20) == "tens", "20");
+    assert(name_of(40) == "tens", "40");
+    assert(name_of(60) == "tens", "60");
+    assert(name_of(22) == "22", "22");
+    assert(name_of(24) == "24", "24");
+    assert(name_of(25) == "other 25", "25");
+    assert(name_of(HIGH) == "high", "the largest int");
+    assert(name_of(HIGH - 1) == "other 2147483646", "next to the largest");
+}
+
+#[test]
+fn one_arm_runs_and_the_code_after_it() {
+    trace = "";
+    for i in 0..10 { note(i); }
+    assert(trace == "?.a..cC.d.e.f.g.h.?.", trace);
+    assert_eq(mixed(1), 1, "returned");
+    assert_eq(mixed(2), 102, "went on");
+    assert_eq(mixed(3), 3, "returned from a nested if");
+    assert_eq(mixed(4), 104, "4");
+    assert_eq(mixed(5), 5, "5");
+    assert_eq(mixed(6), 106, "6");
+    assert_eq(mixed(7), 100, "no arm");
+    assert_eq(steps(5), 150, "a value, in a recursive function");
+    assert_eq(steps(7), 148, "with the default arm");
+}
+
+#[test]
+fn arms_can_leave_a_loop() {
+    let mut sum = 0;
+    let mut i = 0;
+    loop {
+        i += 1;
+        match i {
+            1 => continue,
+            2 => sum += 2,
+            3 => continue,
+            4 => sum += 4,
+            5 => sum += 5,
+            6 => break,
+            _ => sum += 1000,
+        }
+        sum += 100;
+    }
+    assert_eq(sum, 311, "sum");
+    assert_eq(i, 6, "left at 6");
+    // the arm changes the number that was matched
+    let mut n = 2;
+    match n {
+        1 => n = 2,
+        2 => n = 3,
+        3 => n = 4,
+        4 => n = 5,
+        _ => n = 0,
+    }
+    assert_eq(n, 3, "only one arm");
+}
+
+#[test]
+fn constants_of_other_types() {
+    let word = "yes";
+    let flag = true;
+    assert_eq(match word { YES => 1, _ => 2 }, 1, "str");
+    assert_eq(match flag { ON => 1, false => 2 }, 1, "bool");
+    let some = Some(11);
+    assert_eq(match some { Some(codes::GO) => 1, Some(STOP) => 2, _ => 3 }, 2, "inside a variant");
+}
+
+#[test]
+fn and_or_stop_early() {
+    calls = 0;
+    assert(!(hit(false) && hit(true)), "false && true");
+    assert_eq(calls, 1, "&& stopped");
+    assert(hit(true) || hit(false), "true || false");
+    assert_eq(calls, 2, "|| stopped");
+    assert(hit(true) && hit(true), "true && true");
+    assert(hit(false) || hit(true), "false || true");
+    assert_eq(calls, 6, "both sides needed");
+    calls = 0;
+    let n = 3;
+    assert(n > 5 || hit(true) && n == 3, "mixed");
+    assert_eq(calls, 1, "one call");
+    assert(!(n > 5 && (hit(true) || hit(true))), "a group that is skipped");
+    assert_eq(calls, 1, "no call");
+    // a side effect without a call
+    let mut xs = [1, 2, 3];
+    if n == 4 && xs.pop().is_some() { assert(false, "not reached"); }
+    assert_eq(xs.len(), 3, "pop did not run");
+    if n == 3 && xs.pop().unwrap_or(0) == 3 { n_is_three(); }
+    assert_eq(xs.len(), 2, "pop ran once");
+    let there = n == 4 && tag::add(@e[type=minecraft:marker, limit=1], "never");
+    assert(!there, "a command that did not run");
+}
+
+fn n_is_three() { calls += 100; }
+
+#[test]
+fn and_or_in_loops_and_guards() {
+    calls = 0;
+    let mut i = 0;
+    while i < 3 && hit(true) { i += 1; }
+    assert_eq(calls, 3, "not asked after the last trip");
+    let mut left = [1, 2, 3, 4];
+    let mut total = 0;
+    while left.len() > 0 && left.pop().unwrap_or(0) != 2 {
+        if left.len() == 2 { continue; }
+        total += 1;
+    }
+    assert_eq(total, 1, "trips");
+    assert_eq(left.len(), 1, "one left");
+    calls = 0;
+    let r = match i { x if x > 5 && hit(true) => 1, x if x == 3 && hit(true) => 2, _ => 3 };
+    assert_eq(r, 2, "guards");
+    assert_eq(calls, 1, "one guard asked");
+}

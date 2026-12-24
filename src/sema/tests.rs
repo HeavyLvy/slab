@@ -490,6 +490,18 @@ fn lists_and_methods() {
 }
 
 #[test]
+fn constants_are_patterns() {
+    let with = |body: &str| format!("const A: int = 1; const W: str = \"w\"; const L: list<int> = [1]; enum Phase {{ Idle, Busy }} fn f(n: int, s: str, o: Option<int>, p: Phase) {{ {body} }}");
+    ok(&with("match n { A => print(1), 2 | 3 => print(2), _ => {} } match s { W => print(1), _ => {} } match o { Some(A) => print(1), _ => {} }"));
+    // a misspelled constant is not a new variable that matches everything, and causes one error
+    one_error(&with("match n { AA => print(1), 2 => print(2), _ => {} }"), "cannot find a constant or variant named `AA`");
+    one_error(&with("match p { Idle => print(1), _ => {} }"), "cannot find a constant or variant named `Idle`");
+    one_error(&with("match n { L => print(1), _ => {} }"), "the constant `L` is a `list<int>`, which cannot be a pattern");
+    one_error(&with("match n { W => print(1), _ => {} }"), "expected `int`, found `str`");
+    one_error(&with("match n { A => print(1), 2 => print(2) }"), "does not cover `_`");
+}
+
+#[test]
 fn slices_numbers_and_random() {
     ok(&in_fn("let s = \"hello\"; let n = 2; print(s[0..1] + s[1..] + s[..n] + s[-2..] + s[n..=n + 1]); print(s.parse_int().unwrap_or(0) + random(1..=6) + random(0..n));"));
     one_error(&in_fn("print(\"abc\"[2..1]);"), "this range is empty");

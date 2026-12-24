@@ -846,6 +846,18 @@
   "expect": "has 6 [e2e]"
  },
  {
+  "cmd": "scoreboard players get #g.r_br_match e2e",
+  "expect": "has 9122959 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_br_calls e2e",
+  "expect": "has 12 [e2e]"
+ },
+ {
+  "cmd": "data get storage e2e:globals r_br_text",
+  "expect": "\"<5><4>cba.\""
+ },
+ {
   "cmd": "scoreboard players get #g.r_pos_x e2e",
   "expect": "has 5 [e2e]"
  },
@@ -1000,6 +1012,10 @@
  {
   "cmd": "data get storage e2e:globals",
   "absent": "greeting"
+ },
+ {
+  "cmd": "data get storage e2e:vars",
+  "absent": "v_skipped"
  },
  {
   "cmd": "data get storage e2e:vars",

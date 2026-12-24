@@ -502,6 +502,23 @@ fn hover_explains_keywords_attributes_and_literals() {
 }
 
 #[test]
+fn a_constant_in_a_pattern_leads_to_its_declaration() {
+    let main = "import codes;\nconst STOP: int = 3;\nfn f(n: int) -> int { return match n { STOP => 1, codes::GO => 2, _ => 0 }; }\n";
+    let d = Dir::new("constpat", &[("main.slab", main), ("codes.slab", "pub const GO: int = 4;\n")]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("main.slab"));
+    ws.open(&uri, main, 1);
+    let (state, _doc, module) = ws.locate(&uri).unwrap();
+    let module = module.unwrap();
+    for name in ["STOP =>", "GO =>"] {
+        let at = main.find(name).unwrap() + 1;
+        let hover = state.hover(module, at).expect("hover");
+        assert!(hover.contains("const") && hover.contains("int"), "{name}: {hover}");
+        assert!(state.goto_definition(module, at).is_some(), "{name}");
+    }
+}
+
+#[test]
 fn completion_of_list_and_string_methods() {
     let d = Dir::new("collcomp", &[("main.slab", "")]);
     let mut ws = Workspace::default();

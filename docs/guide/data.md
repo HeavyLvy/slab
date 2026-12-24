@@ -80,6 +80,23 @@ fn describe(n: int, word: str) -> int {
 }
 ```
 
+A constant can be a pattern too. It stands for its value, which keeps codes readable:
+
+```slab
+const STONE: int = 1;
+const GOLD: int = 2;
+
+fn price(item: int) -> int {
+    return match item {
+        STONE => 5,
+        GOLD => 90,
+        _ => 0,
+    };
+}
+```
+
+A long `match` on numbers is fast: the pack jumps to the right arm in a few tests instead of trying all of them.
+
 * Patterns are `_` (anything), a name (binds the value), a literal (`1`, `true`, `"yes"`), `Variant`, `Variant(p, ..)` nested as deep as you like, and `a | b`.
 * A `match` can be a value (every arm gives one type) or a statement. An arm may `return`, `break` or `continue`, which fits any type.
 * `if let` is the one-arm form: `if let Some(x) = value { ... } else { ... }`.

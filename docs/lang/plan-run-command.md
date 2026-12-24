@@ -1,6 +1,6 @@
 # Plan: stop needing `run_command`
 
-Status: **step 1 is done** (slab-lua went from 97 calls to 54). The other steps are not started.
+Status: **steps 1 and 2 are done** (slab-lua went from 97 calls to 54, and runs 4 to 14% faster). The other steps are not started.
 
 slab-lua (https://github.com/HeavyLvy/slab-lua) is the largest slab program so far, and it calls `run_command` 97 times. Most of those calls do ordinary things (remove the last item of a list, cut a string, add two decimals) by reaching into slab's own storage by name, such as `lua:globals state__stk[-1]`. The compiler cannot check them, and renaming a variable breaks them silently.
 
@@ -41,10 +41,11 @@ let roll = random(1..=6);
 * A slice past the end is cut short. The raw command fails there and leaves the old value, which caused bugs in slab-lua.
 * **New warning:** a `run_command` that names the pack's own storage. It shows what is still missing.
 
-## Step 2: `match` and `&&` / `||`
+## Step 2: `match` and `&&` / `||` (done)
 
 * **Constants work as patterns.** Today `OP_ADD => ..` declares a new variable that matches everything, and it builds with only warnings.
-* **Large matches on `int` are split in half** instead of tried one by one: about 6 checks for 40 cases.
+* **Large matches on `int` jump** in groups of 8 instead of trying the arms one by one. Halving was the first idea; measured, it was no faster than a plain row of 48 tests, because entering a function costs more than a few failed tests.
+* **Branches clean up after themselves.** Not planned: the measurements showed that every function removed the temporaries of all its branches, also the ones that did not run. This gave the whole speedup.
 * **`&&` and `||` stop early**, so calls are allowed in them.
 * **`slab check` reports what `slab build` rejects.** Today a call inside `&&`, or a `push` to `xs[i].ys`, passes `check` and fails `build`.
 
