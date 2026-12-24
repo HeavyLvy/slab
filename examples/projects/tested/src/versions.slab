@@ -1,0 +1,29 @@
+// Code for some Minecraft versions only. `slab test --all` runs these on every version.
+import game::*;
+import testing::*;
+
+// the effect `freezing` is new in 26.4: a pack that names it does not load before
+#[minecraft(">=26.4")]
+const COLD: str = "minecraft:freezing";
+#[minecraft("<26.4")]
+const COLD: str = "minecraft:slowness";
+
+#[test]
+fn an_item_can_differ_between_versions() {
+    let pig = summon("minecraft:pig", 0, -60, 0);
+    assert(effect::give(pig, COLD, 10s, 0), "the pig got the effect");
+}
+
+#[test]
+fn a_statement_can_differ_between_versions() {
+    let mut ran = 0;
+    #[minecraft(">=26.4")] {
+        let pig = summon("minecraft:pig", 0, -60, 0);
+        assert(run_command("effect give @e[type=pig] minecraft:freezing 5").is_ok(), "freezing exists");
+        assert(exists(pig), "the pig is there");
+        ran += 1;
+    }
+    #[minecraft("<26.4")]
+    ran += 1;
+    assert_eq(ran, 1, "exactly one of the two is in the pack");
+}

@@ -21,12 +21,13 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 
 | Option | Meaning |
 |---|---|
-| `-o`, `--out DIR` | write the data pack folder here (default: `<project>/build/<namespace>`). An existing folder is replaced. |
+| `-o`, `--out DIR` | write the data pack folder here (default: `<project>/build/<namespace>`, or `<project>/build/<version>/<namespace>` in a project for several versions). An existing folder is replaced. With `--all`, `DIR/<version>` for each. |
 | `--zip` | also write `DIR.zip` |
 | `-w`, `--watch` | keep running and build again whenever a source file is saved, added or removed. Errors are shown and watching goes on. Ctrl+C stops it. |
 | `--namespace NAME` | the data pack namespace (default: from `Slab.toml`, else the directory's name) |
 | `--description TEXT` | the description shown by `/datapack list` |
-| `--minecraft VERSION` | the game version to build for: `26.1`, `26.2` or `26.3` (default: `Slab.toml`, else `26.3`) |
+| `--minecraft VERSION` | the game version to build for: `26.1`, `26.2`, `26.3` or `26.4` (default: the newest one `Slab.toml` lists, else the newest) |
+| `--all` | build a pack for every version `Slab.toml` lists; see [Several Minecraft versions](../lang/versions.md) |
 | `--abort-on-unwrap` | a failed `unwrap()`/`expect()` also runs `datapack disable` for the pack |
 | `--pack-id ID` | the pack id for that (default: `file/<namespace>`) |
 | `--task-budget N` | commands a `task fn` may use per tick (default 30000) |
@@ -38,7 +39,7 @@ Warnings are printed but do not fail the build. They include names that break th
 
 ## `slab check`
 
-Reports every error `slab build` would, without writing anything. The `#[test]` functions are checked too. Exit code 0 means no errors; warnings are printed.
+Reports every error `slab build` would, for every Minecraft version `Slab.toml` lists, without writing anything. The `#[test]` functions are checked too. Exit code 0 means no errors; warnings are printed.
 
 ## `slab fmt`
 
@@ -58,14 +59,16 @@ A file with a syntax error is reported and left as it is. The language server of
 ## `slab test`
 
 ```text
-slab test [PATH] [--filter TEXT] [--list] [--timeout SECS] [--seed N] [--strict-commands] [--realtime] [--hold | --serve] [--port N]
+slab test [PATH] [--minecraft VERSION | --all] [--filter TEXT] [--list] [--timeout SECS] [--seed N] [--strict-commands] [--realtime] [--hold | --serve] [--port N]
                [--java PATH] [--jar PATH] [--accept-eula] [-v]
 ```
 
-Builds the project **with its `#[test]` functions**, starts a real Minecraft server in `build/test-server/`, runs each test in a reset world and reports which passed. Needs Java 25 or newer, and downloads the server jar from Mojang once, which means accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA) (`--accept-eula`, `SLAB_ACCEPT_EULA=1`, or `accept-eula = true` under `[test]` in `Slab.toml`). Exit code 1 when a test fails. The [Testing guide](../guide/testing.md) explains how tests are written and what a test starts in.
+Builds the project **with its `#[test]` functions**, starts a real Minecraft server in `build/test-server/` (`build/<version>/test-server/` in a project for several versions), runs each test in a reset world and reports which passed. Needs Java 25 or newer, and downloads the server jar from Mojang once, which means accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA) (`--accept-eula`, `SLAB_ACCEPT_EULA=1`, or `accept-eula = true` under `[test]` in `Slab.toml`). Exit code 1 when a test fails. The [Testing guide](../guide/testing.md) explains how tests are written and what a test starts in.
 
 | Option | Meaning |
 |---|---|
+| `--minecraft VERSION` | run them on this game version (default: the newest one `Slab.toml` lists) |
+| `--all` | run them on every version `Slab.toml` lists, one server after the other |
 | `--filter TEXT` | only the tests whose name contains `TEXT` |
 | `--list` | list the tests without running them (no Java or server needed) |
 | `--timeout SECS` | seconds one test may take (default 60, or `timeout` under `[test]`) |

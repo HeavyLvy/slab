@@ -231,32 +231,91 @@ fn the_target_minecraft_version_sets_the_pack_format() {
         slab(&a)
     };
 
-    // the default is the newest version, which is the one the compiler is checked against
+    // the default is the newest version
     manifest("");
     let o = build(&[]);
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("for Minecraft 26.3"));
-    assert!(mcmeta().contains("121") && !String::from_utf8_lossy(&o.stderr).contains("warning"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("for Minecraft 26.4"));
+    assert!(mcmeta().contains("129") && o.stderr.is_empty());
 
-    // an older release gets its own format and a warning that it was not tried
+    // an older release gets its own format
     manifest("minecraft = \"26.1.2\"\n");
     let o = build(&[]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let text = mcmeta();
-    assert!(text.contains("101") && text.contains("\"max_format\": 101") && !text.contains("121"), "{text}");
-    assert!(String::from_utf8_lossy(&o.stderr).contains("only checked against Minecraft 26.3"));
+    assert!(text.contains("101") && text.contains("\"max_format\": 101") && !text.contains("129"), "{text}");
 
     // the command line wins over the manifest
     let o = build(&["--minecraft", "26.3"]);
     assert!(mcmeta().contains("121") && o.status.success());
 
-    // versions before 26.1 are refused, from either place
-    assert_eq!(build(&["--minecraft", "1.21.4"]).status.code(), Some(1));
-    manifest("minecraft = \"1.21.4\"\n");
+    // versions slab does not know are refused, from either place
+    assert_eq!(build(&["--minecraft", "1.20.1"]).status.code(), Some(1));
+    manifest("minecraft = \"1.20.1\"\n");
     let o = build(&[]);
     assert_eq!(o.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("unsupported Minecraft version `1.21.4`"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unsupported Minecraft version `1.20.1`"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_for_several_versions() {
+    let dir = scratch("versions");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let source = |text: &str| fs::write(dir.join("src/main.slab"), text).unwrap();
+    source("import game::*;\n#[load]\nfn boot() { say(NAME); }\n#[minecraft(\">=26.4\")]\nconst NAME: str = \"new\";\n#[minecraft(\"<26.4\")]\nconst NAME: str = \"old\";\n");
+    fs::write(dir.join("Slab.toml"), "[project]\nname = \"t\"\nminecraft = [\"26.4\", \"26.3\"]\n").unwrap();
+    let run = |args: &[&str]| {
+        let mut a = vec![args[0], dir.to_str().unwrap()];
+        a.extend_from_slice(&args[1..]);
+        let o = slab(&a);
+        (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let boot = |v: &str| fs::read_to_string(dir.join(format!("build/{v}/t/data/t/function/boot__run.mcfunction"))).unwrap_or_default();
+
+    // the newest of the list, however it is ordered
+    let (code, out, err) = run(&["build"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains("for Minecraft 26.4") && !out.contains("26.3"), "{out}");
+    assert!(boot("26.4").contains("say new") && boot("26.3").is_empty(), "{}", boot("26.4"));
+
+    // one that is named, then all of them
+    assert_eq!(run(&["build", "--minecraft", "26.3"]).0, Some(0));
+    assert!(boot("26.3").contains("say old"));
+    let (code, out, _) = run(&["build", "--all", "--zip"]);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("for Minecraft 26.3") && out.contains("for Minecraft 26.4"), "{out}");
+    assert!(dir.join("build/26.3/t.zip").is_file() && dir.join("build/26.4/t.zip").is_file());
+    let elsewhere = dir.join("out");
+    assert_eq!(run(&["build", "--all", "-o", elsewhere.to_str().unwrap()]).0, Some(0));
+    assert!(elsewhere.join("26.3/pack.mcmeta").is_file() && elsewhere.join("26.4/pack.mcmeta").is_file());
+
+    // `check` looks at every version, a plain `build` only at the one it builds
+    assert!(run(&["check"]).1.contains("ok for Minecraft 26.3, 26.4"));
+    source("import game::*;\n#[load]\nfn boot() { chill(); }\n#[minecraft(\">=26.4\")]\nfn chill() { say(\"brr\"); }\n");
+    let (code, _, err) = run(&["check"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("`chill` is not there in Minecraft 26.3: it is declared for `>=26.4`") && err.contains("main.slab:3:13"), "{err}");
+    assert_eq!(run(&["build"]).0, Some(0));
+    let (code, out, err) = run(&["build", "--all"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("not built for Minecraft 26.3") && out.contains("for Minecraft 26.4"), "{out}{err}");
+
+    // options that contradict each other
+    for args in [&["build", "--all", "--minecraft", "26.3"][..], &["test", "--all", "--minecraft", "26.3"], &["test", "--all", "--serve"], &["test", "--all", "--jar", "x.jar"]] {
+        assert_eq!(run(args).0, Some(2), "{args:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// The script that tries slab's packs on real servers has its own list of versions.
+#[test]
+fn verify_all_runs_every_version() {
+    let script = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/verify_all.sh")).unwrap();
+    let want: Vec<String> = slab::datapack::TARGETS.iter().map(|t| format!("{}:{}", t.name, t.server)).collect();
+    assert!(script.contains(&format!("versions=\"{}\"", want.join(" "))), "tools/verify_all.sh should list: {want:?}");
+    let tested = fs::read_to_string(example("tested").join("Slab.toml")).unwrap();
+    assert!(slab::datapack::TARGETS.iter().all(|t| tested.contains(&format!("\"{}\"", t.name))), "examples/projects/tested should list every version");
 }
 
 #[test]

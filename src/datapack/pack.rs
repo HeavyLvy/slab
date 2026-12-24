@@ -15,8 +15,8 @@ use super::names::{IdOrTag, ResourceLocation};
 use super::target::Target;
 use super::zip::write_zip;
 
-/// Data pack format of the default target (26.3 = 121.0); see [`Target`] for the others.
-pub const PACK_FORMAT: u32 = 121;
+/// Data pack format of the default target (the newest version); see [`Target`] for the others.
+pub const PACK_FORMAT: u32 = Target::LATEST.format.0;
 
 /// An entry of a tag file.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,7 +145,7 @@ impl DataPack {
         &self.description
     }
 
-    /// The game version the pack declares in `pack.mcmeta` (default: the newest, 26.3).
+    /// The game version the pack declares in `pack.mcmeta` (default: the newest).
     pub fn set_target(&mut self, target: Target) {
         self.target = target;
     }
@@ -405,8 +405,8 @@ mod tests {
         );
         assert_eq!(String::from_utf8_lossy(&files["data/t/function/load.mcfunction"]), "say loaded\n");
         let mcmeta = String::from_utf8_lossy(&files["pack.mcmeta"]).into_owned();
-        assert!(mcmeta.contains("\"min_format\": [\n      121,\n      0\n    ]"), "{mcmeta}");
-        assert!(mcmeta.contains("\"max_format\": 121"));
+        assert!(mcmeta.contains("\"min_format\": [\n      129,\n      0\n    ]"), "{mcmeta}");
+        assert!(mcmeta.contains("\"max_format\": 129"));
         // another target changes the declared formats
         let mut p = simple();
         p.set_target(Target::parse("26.1").unwrap());

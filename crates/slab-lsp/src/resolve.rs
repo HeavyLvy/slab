@@ -764,6 +764,7 @@ impl LocalWalker<'_> {
                 self.block(body);
             }
             ast::StmtKind::Block(b) => self.block(b),
+            ast::StmtKind::Versioned { stmt, .. } => self.stmt(stmt),
             ast::StmtKind::Expr(e) => self.expr(e),
             _ => {}
         }

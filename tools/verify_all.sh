@@ -1,26 +1,70 @@
 #!/usr/bin/env bash
-# Builds every verification pack and checks it on a real Minecraft 26.3 server (see CLAUDE.md).
-# Usage: tools/verify_all.sh [--jar PATH] [--java PATH]   (extra args go to verify_pack.py)
+# Builds every verification pack and checks it on a real Minecraft server of every version slab
+# builds for (see CLAUDE.md).
+# Usage: tools/verify_all.sh [--minecraft VERSION] [--java PATH]   (extra args go to verify_pack.py
+# and `slab test`)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# version:server release, as in src/datapack/target.rs (a test compares them)
+versions="26.1:26.1.2 26.2:26.2 26.3:26.3 26.4:26.4.1"
+args=()
+while [ $# -gt 0 ]; do
+    if [ "$1" = "--minecraft" ]; then
+        only=""
+        for v in $versions; do [ "${v%%:*}" = "${2:-}" ] && only=$v; done
+        [ -n "$only" ] || { echo "unknown version \`${2:-}\`: one of $versions" >&2; exit 2; }
+        versions=$only
+        shift 2
+    else
+        args+=("$1")
+        shift
+    fi
+done
+set -- ${args[@]+"${args[@]}"}
+
 cargo build -q --examples --bin slab
-
-cargo run -q --example zoo -- target/zoo
-cargo run -q --example programs -- target/programs
-cargo run -q -- build examples/projects/e2e -o target/e2e/e2e >/dev/null
-cargo run -q -- build examples/projects/limit -o target/limit/limit >/dev/null
-
+slab=${CARGO_TARGET_DIR:-target}/debug/slab
 status=0
-run() { echo "=== $1"; shift; python3 tools/verify_pack.py "$@" 2>&1 | grep -E "^(FAIL|OK:|check failed|Failed to load|Command execution stopped)|PROBLEMS" || true; }
-python3 tools/verify_pack.py target/zoo --run zoo:all "$@" >target/verify-zoo.log 2>&1 && echo "zoo:      OK" || { echo "zoo:      FAILED (target/verify-zoo.log)"; status=1; }
-python3 tools/verify_pack.py target/programs --run prog:run_all --checks target/programs.checks.json "$@" >target/verify-programs.log 2>&1 && echo "programs: OK" || { echo "programs: FAILED (target/verify-programs.log)"; status=1; }
-python3 tools/verify_pack.py target/e2e/e2e --setup "forceload add 0 0" "forceload add 29999984 0" --run e2e:world_test --checks examples/projects/e2e/checks.json "$@" >target/verify-e2e.log 2>&1 && echo "e2e:      OK" || { echo "e2e:      FAILED (target/verify-e2e.log)"; status=1; }
-python3 tools/verify_pack.py target/limit/limit --checks examples/projects/limit/checks.json "$@" >target/verify-limit.log 2>&1 && echo "limit:    OK" || { echo "limit:    FAILED (target/verify-limit.log)"; status=1; }
-# `slab test`: the #[test] functions of a project, run on a real server (needs Java 25+; the server
-# jar comes from target/mc when it is there, else it is downloaded once, which accepts the EULA)
-jar=(); [ -f target/mc/server-26.3.jar ] && jar=(--jar target/mc/server-26.3.jar)
-./target/debug/slab test examples/projects/tested --accept-eula ${jar[@]+"${jar[@]}"} "$@" >target/verify-tests.log 2>&1 && echo "tests:    OK" || { echo "tests:    FAILED (target/verify-tests.log)"; status=1; }
-# the console of --serve: slab's own commands and the game's, the server stopped by !quit
-printf '!tests\n!run guards_are_summoned\ntime query gametime\n!quit\n' | ./target/debug/slab test examples/projects/tested --accept-eula --serve --port 25777 ${jar[@]+"${jar[@]}"} "$@" >target/verify-serve.log 2>&1 \
-    && grep -q "guards_are_summoned_and_tagged" target/verify-serve.log && grep -q "end guards_are_summoned_and_tagged" target/verify-serve.log && echo "serve:    OK" || { echo "serve:    FAILED (target/verify-serve.log)"; status=1; }
+
+# check NAME LOG COMMAND..: runs it into the log and says how it went
+check() {
+    local name=$1 log=$2
+    shift 2
+    if "$@" >"$log" 2>&1; then printf '%-9s OK\n' "$name:"; else printf '%-9s FAILED (%s)\n' "$name:" "$log"; status=1; fi
+}
+
+# the console of --serve: slab's own commands and the game's, the server stopped by !quit. It quits
+# only when the test it started has ended, which takes a few ticks.
+serve() {
+    local log=target/verify/$1/serve.console
+    : >"$log"
+    {
+        printf '!tests\n!run guards_are_summoned\ntime query gametime\n'
+        for _ in $(seq 120); do
+            if grep -q "end guards_are_summoned_and_tagged" "$log"; then break; fi
+            sleep 1
+        done
+        printf '!quit\n'
+    } | "$slab" test examples/projects/tested --accept-eula --serve --port 25777 --minecraft "$@" 2>&1 | tee "$log"
+    grep -q "^  guards_are_summoned_and_tagged" "$log" && grep -q "end guards_are_summoned_and_tagged" "$log" && grep -q "The game time is" "$log"
+}
+
+for entry in $versions; do
+    v=${entry%%:*} release=${entry##*:} out=target/verify/${entry%%:*}
+    echo "=== Minecraft $v (server $release)"
+    mkdir -p "$out"
+    cargo run -q --example zoo -- "$out/zoo" "$v" >/dev/null
+    cargo run -q --example programs -- "$out/programs" "$v" >/dev/null
+    "$slab" build examples/projects/e2e --minecraft "$v" -o "$out/e2e/e2e" >/dev/null
+    "$slab" build examples/projects/limit --minecraft "$v" -o "$out/limit/limit" >/dev/null
+    verify=(python3 tools/verify_pack.py --release "$release" "$@")
+    check zoo "$out/zoo.log" "${verify[@]}" "$out/zoo" --run zoo:all
+    check programs "$out/programs.log" "${verify[@]}" "$out/programs" --run prog:run_all --checks "$out/programs.checks.json"
+    check e2e "$out/e2e.log" "${verify[@]}" "$out/e2e/e2e" --setup "forceload add 0 0" "forceload add 29999984 0" --run e2e:world_test --checks examples/projects/e2e/checks.json
+    check limit "$out/limit.log" "${verify[@]}" "$out/limit/limit" --checks examples/projects/limit/checks.json
+    # `slab test`: the #[test] functions of a project
+    check tests "$out/tests.log" "$slab" test examples/projects/tested --accept-eula --minecraft "$v" "$@"
+    check serve "$out/serve.log" serve "$v" "$@"
+done
 exit $status

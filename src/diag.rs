@@ -36,11 +36,14 @@ pub struct Diagnostic {
     pub span: Span,
     /// Optional advice shown under the snippet.
     pub hint: Option<String>,
+    /// The name that was not found, when that is the problem: `versions.rs` can then say that it
+    /// exists in other Minecraft versions.
+    pub missing: Option<String>,
 }
 
 impl Diagnostic {
     pub fn new(message: impl Into<String>, span: Span) -> Self {
-        Diagnostic { severity: Severity::Error, file: 0, message: message.into(), span, hint: None }
+        Diagnostic { severity: Severity::Error, file: 0, message: message.into(), span, hint: None, missing: None }
     }
 
     pub fn warning(message: impl Into<String>, span: Span) -> Self {
@@ -49,6 +52,12 @@ impl Diagnostic {
 
     pub fn in_file(mut self, file: usize) -> Self {
         self.file = file;
+        self
+    }
+
+    /// Marks the problem as `name` not being found.
+    pub fn missing(mut self, name: impl Into<String>) -> Self {
+        self.missing = Some(name.into());
         self
     }
 

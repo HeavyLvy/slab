@@ -645,3 +645,21 @@ fn selectors_and_macros_check_cleanly_and_show_in_the_outline() {
     let publishes = ws.change(&uri, &bad, 2);
     assert!(publishes[0].diagnostics.iter().any(|x| x.message.contains("macro `heal!` takes 2 arguments")), "{:?}", publishes[0].diagnostics.iter().map(|x| x.message.clone()).collect::<Vec<_>>());
 }
+
+#[test]
+fn problems_of_every_listed_version_are_shown() {
+    let main = "import game::*;\n#[load]\nfn boot() {\n    chill();\n    #[minecraft(\">=26.4\")] { frost(); }\n}\n#[minecraft(\">=26.4\")]\nfn chill() { say(\"brr\"); }\n#[minecraft(\">=26.4\")]\nfn frost() {}\n";
+    let manifest = "[project]\nname = \"t\"\nminecraft = [\"26.3\", \"26.4\"]\n";
+    let d = Dir::new("versions", &[("Slab.toml", manifest), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    let found: Vec<String> = ws.open(&uri, main, 1).remove(0).diagnostics.into_iter().map(|d| d.message).collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("`chill` is not there in Minecraft 26.3"), "{found:?}");
+    // hover works in code for one version, and on the attribute of an item and of a statement
+    let (state, _doc, module) = ws.locate(&uri).unwrap();
+    let hover = |at: usize| state.hover(module.unwrap(), at).unwrap_or_default();
+    assert!(hover(main.find("frost();").unwrap()).contains("fn frost()"));
+    assert!(hover(main.find("minecraft(").unwrap()).contains("for those Minecraft versions"));
+    assert!(hover(main.rfind("minecraft(").unwrap()).contains("for those Minecraft versions"));
+}

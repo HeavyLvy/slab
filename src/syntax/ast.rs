@@ -205,6 +205,8 @@ pub enum StmtKind {
     /// `as @a at @s { ... }`: a chain of `/execute` modifiers around a block.
     Context { clauses: Vec<CtxClause>, body: Block },
     Block(Block),
+    /// `#[minecraft(">=26.4")] stmt`: only there when building for those versions (`versions.rs`).
+    Versioned { attr: Attr, stmt: Box<Stmt> },
     Expr(Expr),
 }
 

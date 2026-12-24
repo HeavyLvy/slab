@@ -6,7 +6,7 @@
 //! version = "0.1.0"
 //! description = "Shown by /datapack list"
 //! namespace = "my_pack"       # optional: when the pack's namespace differs from its name
-//! minecraft = "26.3"          # the game version the pack is for (default: the newest, 26.3)
+//! minecraft = "26.4"          # the game version the pack is for, or a list: ["26.3", "26.4"] (default: the newest)
 //!
 //! [build]
 //! abort-on-unwrap = false     # a failed unwrap() also runs `datapack disable`
@@ -26,10 +26,12 @@
 //! ```
 //!
 //! The source code lives in `src/`, and `src/main.slab` is the root module. Only the part of TOML
-//! this needs is read: `[tables]`, and `key = "text" | true | false | 123` with `#` comments.
-//! Anything else (an unknown key, an array) is an error, so a typo cannot be silently ignored.
+//! this needs is read: `[tables]`, and `key = "text" | true | false | 123 | ["text", ..]` with `#` comments.
+//! Anything else (an unknown key, a list over several lines) is an error, so a typo cannot be silently ignored.
 
 use std::path::{Path, PathBuf};
+
+use crate::datapack::Target;
 
 pub const FILE: &str = "Slab.toml";
 /// The directory of the source code, relative to `Slab.toml`.
@@ -41,7 +43,8 @@ pub struct Manifest {
     pub version: Option<String>,
     pub description: Option<String>,
     pub namespace: Option<String>,
-    pub minecraft: Option<String>,
+    /// The game versions the project is for, as written; empty when it names none.
+    pub minecraft: Vec<String>,
     pub abort_on_unwrap: Option<bool>,
     pub pack_id: Option<String>,
     pub command_limit: Option<i32>,
@@ -65,6 +68,7 @@ enum Value {
     Str(String),
     Bool(bool),
     Int(i64),
+    List(Vec<String>),
 }
 
 impl Value {
@@ -73,6 +77,7 @@ impl Value {
             Value::Str(_) => "a string",
             Value::Bool(_) => "true or false",
             Value::Int(_) => "a number",
+            Value::List(_) => "a list",
         }
     }
 }
@@ -109,16 +114,34 @@ impl Manifest {
                         name = Some(s);
                     }
                 }
-                ("project", "version") | ("project", "description") | ("project", "namespace") | ("project", "minecraft") | ("build", "pack-id") => {
+                ("project", "version") | ("project", "description") | ("project", "namespace") | ("build", "pack-id") => {
                     want(value.clone(), "a string")?;
                     let Value::Str(s) = value else { unreachable!() };
                     match (table.as_str(), key) {
                         ("project", "version") => m.version = Some(s),
                         ("project", "description") => m.description = Some(s),
                         ("project", "namespace") => m.namespace = Some(s),
-                        ("project", "minecraft") => m.minecraft = Some(s),
                         _ => m.pack_id = Some(s),
                     }
+                }
+                ("project", "minecraft") => {
+                    let versions = match value {
+                        Value::Str(s) => vec![s],
+                        Value::List(l) => l,
+                        other => return Err(at(format!("`minecraft` must be a version in quotes or a list of them, not {}", other.kind()))),
+                    };
+                    if versions.is_empty() {
+                        return Err(at("`minecraft` lists no version (leave it out to build for the newest one)".into()));
+                    }
+                    let mut seen: Vec<Target> = Vec::new();
+                    for v in &versions {
+                        let t = Target::parse(v).map_err(at)?;
+                        if seen.contains(&t) {
+                            return Err(at(format!("`minecraft` lists {t} twice{}", if v == t.name { String::new() } else { format!(" (`{v}` reads the same packs as {t})") })));
+                        }
+                        seen.push(t);
+                    }
+                    m.minecraft = versions;
                 }
                 ("build", "command-limit") => {
                     let Value::Int(n) = value else { return Err(at(format!("`command-limit` must be a number, not {}", value.kind()))) };
@@ -224,34 +247,57 @@ fn strip_comment(line: &str) -> &str {
 }
 
 fn parse_value(v: &str) -> Result<Value, String> {
-    if let Some(rest) = v.strip_prefix('"') {
-        let mut out = String::new();
-        let mut chars = rest.chars();
-        loop {
-            match chars.next() {
-                None => return Err("the string is not closed".into()),
-                Some('"') => break,
-                Some('\\') => match chars.next() {
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some('n') => out.push('\n'),
-                    Some('t') => out.push('\t'),
-                    other => return Err(format!("unknown escape `\\{}`", other.map(String::from).unwrap_or_default())),
-                },
-                Some(c) => out.push(c),
+    if v.starts_with('"') {
+        let (text, rest) = parse_string(v)?;
+        if !rest.is_empty() {
+            return Err(format!("unexpected `{rest}` after the string"));
+        }
+        return Ok(Value::Str(text));
+    }
+    if let Some(mut rest) = v.strip_prefix('[').map(str::trim) {
+        let mut items = Vec::new();
+        while !rest.starts_with(']') {
+            if !rest.starts_with('"') {
+                return Err(if rest.is_empty() { "the list is not closed (it must be on one line)".into() } else { format!("a list holds text in \"quotes\", found `{rest}`") });
             }
+            let (text, after) = parse_string(rest)?;
+            items.push(text);
+            rest = match after.strip_prefix(',') {
+                Some(r) => r.trim(),
+                None if after.is_empty() || after.starts_with(']') => after,
+                None => return Err(format!("expected `,` or `]` in the list, found `{after}`")),
+            };
         }
-        if !chars.as_str().trim().is_empty() {
-            return Err(format!("unexpected `{}` after the string", chars.as_str().trim()));
-        }
-        return Ok(Value::Str(out));
+        let after = rest[1..].trim();
+        return if after.is_empty() { Ok(Value::List(items)) } else { Err(format!("unexpected `{after}` after the list")) };
     }
     match v {
         "true" => Ok(Value::Bool(true)),
         "false" => Ok(Value::Bool(false)),
         "" => Err("expected a value after `=`".into()),
-        _ => v.parse::<i64>().map(Value::Int).map_err(|_| format!("cannot read the value `{v}` (text goes in \"quotes\"; arrays and tables are not supported)")),
+        _ => v.parse::<i64>().map(Value::Int).map_err(|_| format!("cannot read the value `{v}` (text goes in \"quotes\"; tables are not supported)")),
     }
+}
+
+/// Reads the `"text"` at the start of `v`, and gives what follows it.
+fn parse_string(v: &str) -> Result<(String, &str), String> {
+    let mut out = String::new();
+    let mut chars = v.strip_prefix('"').unwrap_or(v).chars();
+    loop {
+        match chars.next() {
+            None => return Err("the string is not closed".into()),
+            Some('"') => break,
+            Some('\\') => match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                other => return Err(format!("unknown escape `\\{}`", other.map(String::from).unwrap_or_default())),
+            },
+            Some(c) => out.push(c),
+        }
+    }
+    Ok((out, chars.as_str().trim()))
 }
 
 /// The directory with a `Slab.toml`, searching `start` and then its parents (like Cargo).
@@ -277,7 +323,7 @@ pub fn load(dir: &Path) -> Result<Manifest, String> {
 
 /// The `Slab.toml` template `slab new` writes.
 pub fn template(name: &str) -> String {
-    format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\nminecraft = \"26.3\"\n\n[build]\n# abort-on-unwrap = true\n")
+    format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\ndescription = \"\"\nminecraft = \"{}\"\n\n[build]\n# abort-on-unwrap = true\n", Target::LATEST)
 }
 
 #[cfg(test)]
@@ -297,7 +343,14 @@ mod tests {
         assert_eq!(m.command_limit, Some(1_000_000));
         let m = Manifest::parse("[project]\nname = \"a\"\nnamespace = \"custom\"\nminecraft = \"26.2\"\n").unwrap();
         assert_eq!(m.namespace(), "custom");
-        assert_eq!(m.minecraft.as_deref(), Some("26.2"));
+        assert_eq!(m.minecraft, ["26.2"]);
+        let list = |v: &str| Manifest::parse(&format!("[project]\nname = \"a\"\nminecraft = {v}\n"));
+        assert_eq!(list("[\"26.3\", \"26.4\"]  # both").unwrap().minecraft, ["26.3", "26.4"]);
+        assert_eq!(list("[ \"26.4\", ]").unwrap().minecraft, ["26.4"]);
+        for (bad, why) in [("[]", "lists no version"), ("[\"26.3\"", "not closed"), ("[26.3]", "in \"quotes\""), ("[\"26.3\" \"26.4\"]", "expected `,`"), ("[\"26.4\", \"26.4.1\"]", "lists 26.4 twice"), ("[\"26.4\"] x", "after the list"), ("26", "must be a version in quotes"), ("\"1.20.1\"", "unsupported Minecraft version")] {
+            let e = list(bad).unwrap_err();
+            assert!(e.contains(why) && e.contains("Slab.toml:3"), "{bad}: {e}");
+        }
     }
 
     #[test]
@@ -310,7 +363,7 @@ mod tests {
         assert!(err("[project]\nname = 5\n").contains("`name` must be a string, not a number"));
         assert!(err("[build]\nabort-on-unwrap = \"yes\"\n[project]\nname=\"a\"").contains("must be true or false"));
         assert!(err("[project]\nname = \"a\n").contains("not closed"));
-        assert!(err("[project]\nname = [\"a\"]\n").contains("arrays and tables are not supported"));
+        assert!(err("[project]\nname = [\"a\"]\n").contains("`name` must be a string, not a list"));
         assert!(err("[project\n").contains("ends with `]`"));
         assert!(err("[lint]\nnaming = \"loud\"\n[project]\nname=\"a\"").contains("must be \"warn\" or \"off\""));
         assert!(err("[build]\ncommand-limit = 0\n[project]\nname=\"a\"").contains("between 1 and 2147483647"));

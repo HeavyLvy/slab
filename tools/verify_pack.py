@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Load a generated data pack into a real Minecraft 26.3 dedicated server and report problems.
+"""Load a generated data pack into a real Minecraft dedicated server and report problems.
 
 Parse-time errors (bad syntax in a .mcfunction) show up when the pack loads, and errors in
 commands show up when the functions run. Use it to check that the datapack generator's output
 is actually accepted by the game, not just that it matches our docs.
 
-  tools/verify_pack.py PACK_DIR_OR_ZIP [--run ns:fn ...] [--java PATH] [--jar PATH] [--keep]
+  tools/verify_pack.py PACK_DIR_OR_ZIP [--release 26.4.1] [--run ns:fn ...] [--java PATH] [--jar PATH] [--keep]
 
-Needs Java 25+ (26.3 requirement). The server jar is downloaded from Mojang's official
-endpoints once and cached in target/mc/. By running it you accept the Minecraft EULA.
+Needs Java 25+ (26.x requirement). The server jar is downloaded from Mojang's official
+endpoints once and cached where `slab test` keeps it (~/.cache/slab/mc). By running it you accept the Minecraft EULA.
 """
 import argparse
 import hashlib
@@ -24,9 +24,9 @@ import threading
 import time
 import urllib.request
 
-VERSION = "26.3"
+RELEASE = "26.4.1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CACHE = os.path.join(ROOT, "target", "mc")
+CACHE = os.path.join(os.environ.get("SLAB_CACHE_DIR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "slab"), "mc")
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 # Lines that mean "the game rejected our output" (as opposed to ordinary runtime failures
@@ -47,17 +47,17 @@ def find_java(explicit):
             m = re.search(r'version "(\d+)', out)
             if m and int(m.group(1)) >= 25:
                 return c
-    sys.exit("need Java 25 or newer for Minecraft 26.3 (pass --java PATH or set JAVA)")
+    sys.exit("need Java 25 or newer for Minecraft 26.x (pass --java PATH or set JAVA)")
 
 
-def fetch_jar():
-    path = os.path.join(CACHE, f"server-{VERSION}.jar")
+def fetch_jar(release):
+    path = os.path.join(CACHE, f"server-{release}.jar")
     if os.path.exists(path):
         return path
     os.makedirs(CACHE, exist_ok=True)
-    print(f"downloading Minecraft {VERSION} server from Mojang ...", file=sys.stderr)
+    print(f"downloading Minecraft {release} server from Mojang ...", file=sys.stderr)
     manifest = json.load(urllib.request.urlopen(MANIFEST))
-    entry = next(v for v in manifest["versions"] if v["id"] == VERSION)
+    entry = next(v for v in manifest["versions"] if v["id"] == release)
     server = json.load(urllib.request.urlopen(entry["url"]))["downloads"]["server"]
     data = urllib.request.urlopen(server["url"]).read()
     if hashlib.sha1(data).hexdigest() != server["sha1"]:
@@ -126,13 +126,14 @@ def main():
     ap.add_argument("--settle", type=float, default=30, help="after --setup, wait up to this many seconds for the chunk at 0 0 to become entity-ticking")
     ap.add_argument("--run", nargs="*", default=[], help="function ids to run after loading")
     ap.add_argument("--checks", help="JSON file: [{\"cmd\": console command, \"expect\": substring | \"matches\": regex | \"absent\": substring that must NOT appear, \"wait\": seconds (optional)}, ...] run after --run")
+    ap.add_argument("--release", default=RELEASE, help="the Minecraft release to run (default: %(default)s)")
     ap.add_argument("--java")
     ap.add_argument("--jar")
     ap.add_argument("--keep", action="store_true", help="keep the temporary server directory")
     args = ap.parse_args()
 
     java = find_java(args.java)
-    jar = args.jar or fetch_jar()
+    jar = args.jar or fetch_jar(args.release)
     pack = os.path.abspath(args.pack)
     if not os.path.exists(pack):
         sys.exit(f"no such pack: {pack}")

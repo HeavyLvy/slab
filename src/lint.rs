@@ -220,6 +220,7 @@ impl Lint {
             StmtKind::Break | StmtKind::Continue => {}
             StmtKind::Context { body, .. } => self.block(body),
             StmtKind::Block(b) => self.block(b),
+            StmtKind::Versioned { stmt, .. } => self.stmt(stmt),
             StmtKind::Start(e) | StmtKind::Expr(e) => self.expr(e),
             StmtKind::MacroCall { args, .. } => args.iter().for_each(|a| self.expr(a)),
         }

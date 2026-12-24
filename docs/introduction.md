@@ -47,4 +47,4 @@ Numbers (`int`, `bool`) live on the scoreboard; strings, lists, structs and enum
 * Looking something up? The [**command line**](reference/cli.md), [**`Slab.toml`**](reference/slab-toml.md) and the [**standard library**](reference/std.md) references.
 * Curious how it works? The **Compiler internals** section, and the **Minecraft notes** with what was learned by running the output on a real server.
 
-slab targets **Minecraft Java 26.3** (data pack format 121.0); everything it generates has been run on a real 26.3 server.
+slab targets **Minecraft Java 26.1 to 26.4**; everything it generates has been run on a real server of each.

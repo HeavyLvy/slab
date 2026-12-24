@@ -240,7 +240,7 @@ impl Expander<'_> {
     /// The statements of `name!(args)`, ready to be put in the program.
     fn macro_body(&mut self, name: &Ident, args: &mut [Expr], span: Span) -> Option<Block> {
         let Some(def) = self.visible.get(&name.name).cloned().filter(|d| matches!(d.kind, DefKind::Macro(_))) else {
-            self.error(name.span, format!("unknown macro `{}!`", name.name));
+            self.errors.push(Diagnostic::new(format!("unknown macro `{}!`", name.name), name.span).missing(&name.name).in_file(self.file));
             return None;
         };
         let DefKind::Macro(d) = &def.kind else { return None };
@@ -476,7 +476,7 @@ impl Visitor for Binds {
 // ------------------------------------------------------------------------- the walk
 
 /// A walk over the syntax tree that may change it. The defaults go down into every child.
-trait Visitor {
+pub(crate) trait Visitor {
     fn expr(&mut self, e: &mut Expr) {
         walk_expr(self, e);
     }
@@ -490,7 +490,7 @@ trait Visitor {
     }
 }
 
-fn walk_block<V: Visitor + ?Sized>(v: &mut V, b: &mut Block) {
+pub(crate) fn walk_block<V: Visitor + ?Sized>(v: &mut V, b: &mut Block) {
     for s in &mut b.stmts {
         v.stmt(s);
     }
@@ -549,6 +549,7 @@ fn walk_stmt<V: Visitor + ?Sized>(v: &mut V, s: &mut Stmt) {
             v.block(body);
         }
         StmtKind::Block(b) => v.block(b),
+        StmtKind::Versioned { stmt, .. } => v.stmt(stmt),
         StmtKind::MacroCall { args, .. } => args.iter_mut().for_each(|a| v.expr(a)),
     }
 }

@@ -369,6 +369,13 @@ impl<'a> Checker<'a> {
         self.errors.push(d);
     }
 
+    /// Notes that the error just reported is about `name` not being found.
+    fn missing(&mut self, name: &str) {
+        if let Some(d) = self.errors.last_mut() {
+            d.missing = Some(name.to_owned());
+        }
+    }
+
     fn warn(&mut self, span: Span, msg: impl Into<String>) {
         let d = Diagnostic::warning(msg, span).in_file(self.file());
         self.warnings.push(d);
@@ -445,6 +452,7 @@ impl<'a> Checker<'a> {
         let found = self.find_module(&alias.name);
         if found.is_none() {
             self.error_hint(alias.span, format!("cannot find module `{}`", alias.name), format!("import it first: `import {};`", alias.name));
+            self.missing(&alias.name);
         }
         found
     }
@@ -482,6 +490,7 @@ impl<'a> Checker<'a> {
             None => {
                 let msg = format!("module `{}` has no item `{}`", self.mods[m].name, name.name);
                 self.error(name.span, msg);
+                self.missing(&name.name);
                 None
             }
         }
@@ -506,6 +515,7 @@ impl<'a> Checker<'a> {
             None => {
                 let msg = format!("module `{}` has no type `{}`", self.mods[m].name, name.name);
                 self.error(name.span, msg);
+                self.missing(&name.name);
                 None
             }
         }
@@ -534,6 +544,7 @@ impl<'a> Checker<'a> {
                         return Some(*id);
                     }
                     self.error(name.span, format!("unknown struct `{}`", name.name));
+                    self.missing(&name.name);
                     None
                 }
             },
@@ -772,6 +783,7 @@ impl<'a> Checker<'a> {
         if value.is_none() && ty.is_none() && lang.is_none() && sub.is_none() {
             let msg = format!("module `{}` has no item `{}`", self.mods[target].name, name.name);
             self.error(name.span, msg);
+            self.missing(&name.name);
             return;
         }
         if self.name_taken(mi, bound) {
@@ -1541,6 +1553,7 @@ impl<'a> Checker<'a> {
                     Some(ty) => self.finish_type(ty, t),
                     None => {
                         self.error_hint(t.span, format!("unknown type `{name}`"), "types are int, bool, str, list<T>, Option<T>, Result<T, E>, game::Entity, and your structs and enums");
+                        self.missing(name);
                         Ty::Error
                     }
                 },
@@ -1692,7 +1705,7 @@ impl<'a> Checker<'a> {
                 // a test is not an entry point: the harness starts it (checked with the signature)
                 "test" => continue,
                 other => {
-                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)] and #[test]");
+                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)], #[test] and #[minecraft(\">=26.4\")]");
                     continue;
                 }
             };
@@ -2233,9 +2246,12 @@ impl<'a> Checker<'a> {
             }
             K::Context { clauses, body } => self.context_stmt(clauses, body),
             K::Block(b) => Stmt::Block(self.block(b)),
+            // `versions::select` has already taken these out of a project's code
+            K::Versioned { stmt, .. } => self.stmt(stmt),
             K::MacroCall { name, args } => {
                 // `expand` replaces every macro call it knows; this one has no macro
                 self.error_hint(name.span, format!("unknown macro `{}!`", name.name), "declare it with `macro name(params) { .. }`");
+                self.missing(&name.name);
                 args.iter().for_each(|a| {
                     self.expr(a, None);
                 });
@@ -2421,6 +2437,7 @@ impl<'a> Checker<'a> {
                 // as a new variable it would match everything, which is never what a typo means
                 _ if is_item_name(&id.name) => {
                     self.error_hint(p.span, format!("cannot find a constant or variant named `{}`", id.name), "a variant is written `Enum::Variant`; a name for the matched value starts with a lower-case letter");
+                    self.missing(&id.name);
                     Pat::Wild
                 }
                 _ => self.binding(id, ty, names),
@@ -2446,6 +2463,7 @@ impl<'a> Checker<'a> {
                         Some(ValueSym::Variant(eid, vi)) => Some((eid, vi)),
                         _ => {
                             self.error(name.span, format!("cannot find the variant `{}`", name.name));
+                            self.missing(&name.name);
                             None
                         }
                     },
@@ -2928,6 +2946,7 @@ impl<'a> Checker<'a> {
                     self.error_hint(span, format!("cannot find `{name}` in this scope"), hint);
                 } else {
                     self.error(span, format!("cannot find `{name}` in this scope"));
+                    self.missing(name);
                 }
                 Expr::error(span)
             }
@@ -3215,6 +3234,7 @@ impl<'a> Checker<'a> {
                             Some(hint) => self.error_hint(callee.span, format!("cannot find function `{name}`"), hint),
                             None => self.error(callee.span, format!("cannot find function `{name}`")),
                         }
+                        self.missing(name);
                         self.args_for_errors(args);
                         Expr::error(span)
                     }
@@ -3231,6 +3251,7 @@ impl<'a> Checker<'a> {
                     Some(None) => None,
                     None if self.path_type_key(module).is_some() => {
                         self.error(name.span, format!("`{}` has no function or method `{}`", module.name, name.name));
+                        self.missing(&name.name);
                         None
                     }
                     None => self.qualified_value(module, name),
@@ -3717,6 +3738,7 @@ impl<'a> Checker<'a> {
             (other, m) => {
                 let msg = format!("`{}` has no method `{m}`", self.tn(other));
                 self.error(name.span, msg);
+                self.missing(m);
                 self.args_for_errors(args);
                 Expr::error(span)
             }

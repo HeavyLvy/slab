@@ -1,49 +1,94 @@
 //! The Minecraft versions a pack can be built for, and the data pack format each one reads.
 //!
-//! Only 26.3 has been checked against a real server (`tools/verify_all.sh`, `docs/mc/05-verified-by-slab.md`).
-//! 26.1 and 26.2 are accepted, with their formats from `docs/mc/01-datapack-structure.md`, but
-//! the commands slab writes were not tried on them, so building for them says so. Versions before
-//! 26.1 are refused: their `pack.mcmeta` and many commands are different.
+//! Every version here is one `tools/verify_all.sh` runs slab's packs on, on a real server
+//! (`docs/mc/05-verified-by-slab.md`). To add one: add it to [`TARGETS`], make that script pass,
+//! and write what is different in `docs/mc/`.
 
 use std::fmt;
 
-/// A game version, as written in `Slab.toml` (`minecraft = "26.3"`).
+/// A game version, as written in `Slab.toml` (`minecraft = "26.4"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
-    /// `"26.3"`: the release family; patch releases (`26.3.1`) read the same format.
+    /// `"26.4"`: the release family; patch releases (`26.4.1`) read the same packs.
     pub name: &'static str,
     /// Data pack format `major.minor`.
     pub format: (u32, u32),
-    /// Whether slab's output was run on this version.
-    pub verified: bool,
+    /// The release whose server `slab test` runs: the newest patch slab was checked on.
+    pub server: &'static str,
 }
 
+/// Oldest first.
 pub const TARGETS: &[Target] = &[
-    Target { name: "26.1", format: (101, 1), verified: false },
-    Target { name: "26.2", format: (107, 1), verified: false },
-    Target { name: "26.3", format: (121, 0), verified: true },
+    Target { name: "26.1", format: (101, 1), server: "26.1.2" },
+    Target { name: "26.2", format: (107, 1), server: "26.2" },
+    Target { name: "26.3", format: (121, 0), server: "26.3" },
+    Target { name: "26.4", format: (129, 0), server: "26.4.1" },
 ];
 
 impl Target {
-    /// The newest version, the one the compiler is checked against.
+    /// The newest version: what a project that names none is built for.
     pub const LATEST: Target = TARGETS[TARGETS.len() - 1];
 
-    /// Reads `26.3` or a patch release such as `26.1.2`.
+    /// Reads `26.4` or a patch release such as `26.4.1`.
     pub fn parse(text: &str) -> Result<Target, String> {
-        let family = text.trim().splitn(3, '.').take(2).collect::<Vec<_>>().join(".");
-        let patch_ok = text.trim().split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
-        match TARGETS.iter().find(|t| t.name == family) {
-            Some(t) if patch_ok => Ok(*t),
-            _ => {
-                let known: Vec<&str> = TARGETS.iter().map(|t| t.name).collect();
-                Err(format!("unsupported Minecraft version `{text}`: slab builds packs for {} (older versions use a different pack.mcmeta and different commands)", known.join(", ")))
-            }
-        }
+        let unsupported = || format!("unsupported Minecraft version `{text}`: slab builds packs for {} (older versions use a different pack.mcmeta and different commands)", names());
+        let version = Version::parse(text.trim()).ok_or_else(unsupported)?;
+        TARGETS.iter().find(|t| t.version().family() == version.family()).copied().ok_or_else(unsupported)
     }
 
-    /// A line to show when building for a version that has not been tried.
-    pub fn caveat(&self) -> Option<String> {
-        (!self.verified).then(|| format!("slab is only checked against Minecraft {}; the pack for {} gets data pack format {}.{} but its commands were not tried on that version", Target::LATEST.name, self.name, self.format.0, self.format.1))
+    pub fn version(&self) -> Version {
+        Version::parse(self.name).expect("the names in TARGETS are versions")
+    }
+}
+
+/// `26.1, 26.2, 26.3 and 26.4`, for messages.
+pub fn names() -> String {
+    let all: Vec<&str> = TARGETS.iter().map(|t| t.name).collect();
+    match all.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    }
+}
+
+/// A game version as numbers, so that versions can be compared: `1.21.5` or `26.4`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version([u32; 3]);
+
+impl Version {
+    /// Two or three numbers with dots between them.
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut out = [0; 3];
+        let parts: Vec<&str> = text.split('.').collect();
+        if !(2..=3).contains(&parts.len()) {
+            return None;
+        }
+        for (slot, part) in out.iter_mut().zip(&parts) {
+            if part.is_empty() || !part.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            *slot = part.parse().ok()?;
+        }
+        Some(Version(out))
+    }
+
+    /// The releases that read the same packs: since 26.1 every patch of `26.4` does, while
+    /// before that each patch (`1.21.4`, `1.21.5`) could change the format.
+    pub fn family(self) -> Version {
+        let [major, minor, patch] = self.0;
+        Version([major, minor, if major == 1 { patch } else { 0 }])
+    }
+
+    /// Whether this names a patch of a family (`26.4.1`), which a pack cannot tell apart.
+    pub fn is_patch(self) -> bool {
+        self != self.family()
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [major, minor, patch] = self.0;
+        write!(f, "{major}.{minor}")?;
+        if patch > 0 { write!(f, ".{patch}") } else { Ok(()) }
     }
 }
 
@@ -65,14 +110,26 @@ mod tests {
 
     #[test]
     fn parses_releases_and_patch_versions() {
-        assert_eq!(Target::parse("26.3").unwrap().format, (121, 0));
+        assert_eq!(Target::parse("26.4").unwrap().format, (129, 0));
+        assert_eq!(Target::parse("26.4.1").unwrap().name, "26.4");
         assert_eq!(Target::parse("26.1.2").unwrap().name, "26.1");
         assert_eq!(Target::parse(" 26.2 ").unwrap().format, (107, 1));
-        for bad in ["1.21.4", "26", "26.9", "27.1", "26.3.x", "latest", ""] {
+        for bad in ["1.21.4", "1.20.1", "26", "26.9", "27.1", "26.3.x", "26.3.1.1", "latest", ""] {
             assert!(Target::parse(bad).unwrap_err().contains("unsupported Minecraft version"), "{bad}");
         }
-        assert_eq!(Target::default(), Target::parse("26.3").unwrap());
-        assert!(Target::parse("26.3").unwrap().caveat().is_none());
-        assert!(Target::parse("26.1").unwrap().caveat().unwrap().contains("101.1"));
+        assert_eq!(Target::default(), Target::parse("26.4").unwrap());
+        assert_eq!(names(), "26.1, 26.2, 26.3 and 26.4");
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        let v = |t: &str| Version::parse(t).unwrap();
+        assert!(v("1.21.4") < v("1.21.11") && v("1.21.11") < v("26.1") && v("26.9") < v("26.10"));
+        assert_eq!(v("26.4.1").family(), v("26.4"));
+        assert_eq!(v("1.21.4").family(), v("1.21.4"));
+        assert!(v("26.4.1").is_patch() && !v("1.21.4").is_patch());
+        assert_eq!((v("1.21.4").to_string(), v("26.4").to_string()), ("1.21.4".into(), "26.4".into()));
+        assert!(TARGETS.windows(2).all(|w| w[0].version() < w[1].version()), "oldest first");
+        assert!(TARGETS.iter().all(|t| Target::parse(t.server).unwrap() == *t));
     }
 }

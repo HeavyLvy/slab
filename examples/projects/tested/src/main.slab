@@ -4,6 +4,7 @@ import game::*;
 import testing::*;
 import branches;
 import collections;
+import versions;
 
 objective points = "dummy";
 
