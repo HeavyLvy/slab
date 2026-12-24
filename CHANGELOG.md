@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- **Minecraft 26.4**, and it is now the version a project gets when `Slab.toml` names none. 26.1 and 26.2 are checked on real servers too, so building for them no longer warns.
+- **Several versions from one project**: `minecraft = ["26.3", "26.4"]` in `Slab.toml`. `slab build` and `slab test` use the newest, `--minecraft 26.3` picks one, `--all` does every one, and `slab check` and the editor always look at all of them.
+- **`#[minecraft(">=26.4")]`** keeps an item, a method or a statement only for those versions. Using something a version does not have is an error that says which versions have it.
 - **Lists**: `xs.pop()` and `xs.remove(i)` take an element out and give it back as an `Option`, `xs.insert(i, x)` puts one in, `xs.extend(ys)` adds another list. All of them, and `push`, now also work on a list chosen by a variable index (`rows[i].push(1)`).
 - **Strings**: slices, `s[0..1]`, `s[1..]`, `s[..-1]` (an index below 0 counts from the end; a range past the end stops there), and `s.parse_int()`.
 - `random(1..=6)` in `std`.

@@ -17,6 +17,7 @@
   - [Numbers with decimals](lang/doubles.md)
   - [Tasks: loops that take many ticks](lang/tasks.md)
   - [The standard library](lang/stdlib.md)
+  - [Several Minecraft versions](lang/versions.md)
 
 # Reference
 
@@ -33,6 +34,7 @@
 - [Code generation](lang/codegen.md)
 - [The intermediate representation](lang/ir.md)
 - [Memory and cleanup](lang/memory.md)
+- [Plan: versions, checked commands, faster branches](lang/plan-versions.md)
 
 # Minecraft notes
 

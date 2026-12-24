@@ -125,7 +125,8 @@ fn execute() -> Function {
     f
 }
 
-fn data() -> Function {
+/// `compute`: whether the version has it (26.3 and later).
+fn data(compute: bool) -> Function {
     let mut f = Function::new();
     f.comment("data: every variant");
     let t = || DataTarget::Storage(rl("zoo:vars"));
@@ -147,9 +148,11 @@ fn data() -> Function {
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(Arg::Lit(0)), end: Some(Arg::Lit(1)) } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub2"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: Some(Arg::Lit(1)), end: None } }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("sub3"), op: ModifyOp::Set, source: ModifySource::String { source: t(), path: Some(NbtPath::new().key("s")), start: None, end: None } }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("ci"), op: ModifyOp::Set, source: ModifySource::ComputeInt { ctx: ComputeContext::Default, provider: Provider::constant(5) } }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("cf"), op: ModifyOp::Set, source: ModifySource::ComputeFloat { ctx: ComputeContext::Default, provider: Provider::constant(2.5f32) } }));
-    f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("ce"), op: ModifyOp::Set, source: ModifySource::ComputeInt { ctx: ComputeContext::Entity(Selector::s()), provider: Provider::constant(1) } }));
+    if compute {
+        f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("ci"), op: ModifyOp::Set, source: ModifySource::ComputeInt { ctx: ComputeContext::Default, provider: Provider::constant(5) } }));
+        f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("cf"), op: ModifyOp::Set, source: ModifySource::ComputeFloat { ctx: ComputeContext::Default, provider: Provider::constant(2.5f32) } }));
+        f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("ce"), op: ModifyOp::Set, source: ModifySource::ComputeInt { ctx: ComputeContext::Entity(Selector::s()), provider: Provider::constant(1) } }));
+    }
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("list").all(), op: ModifyOp::Set, source: ModifySource::Value(Nbt::Int(0)) }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("arr"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::IntArray(vec![1, 2, 3])) }));
     f.push(d(Data::Modify { target: t(), path: NbtPath::new().key("bytes"), op: ModifyOp::Set, source: ModifySource::Value(Nbt::ByteArray(vec![1, 2])) }));
@@ -356,13 +359,16 @@ fn never() -> Function {
 
 fn main() {
     let out: PathBuf = std::env::args().nth(1).unwrap_or_else(|| "target/zoo".into()).into();
+    let target = std::env::args().nth(2).map_or(Target::LATEST, |v| Target::parse(&v).expect("a version slab builds for"));
+    let since_26_3 = target.version() >= Target::parse("26.3").expect("known").version();
     let mut pack = DataPack::new("slab syntax zoo");
+    pack.set_target(target);
     let mut all = Function::new();
     all.comment("run every family; the game reports any line it cannot parse at load time");
     for (name, f) in [
         ("scoreboard", scoreboard()),
         ("execute", execute()),
-        ("data", data()),
+        ("data", data(since_26_3)),
         ("flow", flow()),
         ("misc", misc()),
         ("text", text()),
@@ -383,7 +389,8 @@ fn main() {
     pack.add_resource(
         "predicate",
         rl("zoo:never"),
-        Json::object([("type", Json::str("minecraft:random_chance")), ("chance", Json::Float(0.0))]),
+        // 26.3 renamed the key
+        Json::object([(if since_26_3 { "type" } else { "condition" }, Json::str("minecraft:random_chance")), ("chance", Json::Float(0.0))]),
     )
     .unwrap();
     pack.add_tag("function", rl("zoo:tagged"), Tag::new().with(IdOrTag::Id(rl("zoo:returns")))).unwrap();

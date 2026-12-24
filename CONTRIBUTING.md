@@ -13,7 +13,7 @@ cargo run -- fmt --check examples src/stdlib # .slab files in the repo stay form
 
 `tools/dev-install.sh` installs this checkout (compiler, language server and VS Code extension) on your machine. You need a recent stable Rust (1.88 or newer). Do **not** run `cargo fmt`: the Rust code is not rustfmt-formatted and it would rewrite nearly every file. Match the style of the code around you.
 
-The unit and integration tests prove the output matches *our reading* of the Minecraft docs. `tools/verify_all.sh` also loads the generated packs into a real 26.3 dedicated server (needs Java 25; it downloads the official server jar into `target/mc/`, which is not committed). Run it after changing `src/lower.rs`, `src/codegen.rs` or anything in `src/datapack/`.
+The unit and integration tests prove the output matches *our reading* of the Minecraft docs. `tools/verify_all.sh` also loads the generated packs into a real dedicated server of every version slab supports (needs Java 25; it downloads the official server jars into `~/.cache/slab/mc/`). Run it after changing `src/lower.rs`, `src/codegen.rs` or anything in `src/datapack/`.
 
 ## How it is organised
 

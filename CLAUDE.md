@@ -2,8 +2,9 @@
 
 A statically typed programming language (written in Rust) that compiles a project of `.slab` files to a Minecraft Java Edition **data pack**. `slab build my_project` -> a pack folder (and optionally a zip).
 
-- **Target version: Minecraft Java 26.3** ("Wilderness Bound", released 2026-09-15). Data pack format **121.0**, resource pack format 97.1.
-- Minecraft now uses year-based versions (26.1, 26.2, 26.3). Training-data knowledge of commands and data pack JSON is **outdated** (it mostly stops around 1.21.x), so do not write commands or data pack JSON from memory.
+- **Target versions: Minecraft Java 26.1, 26.2, 26.3 and 26.4** (`src/datapack/target.rs`; formats 101.1, 107.1, 121.0, 129.0). The newest is the default. `docs/mc/` describes 26.3; what the others change is at the end of `docs/mc/05-verified-by-slab.md`.
+- One project can be built for several versions, with `#[minecraft(">=26.4")]` on code for some of them: `src/versions.rs`, `docs/lang/versions.md`. What comes next is in `docs/lang/plan-versions.md`.
+- Minecraft now uses year-based versions (26.1 to 26.4). Training-data knowledge of commands and data pack JSON is **outdated** (it mostly stops around 1.21.x), so do not write commands or data pack JSON from memory.
 
 ## Check the docs often
 
@@ -34,6 +35,7 @@ Slab.toml + src/main.slab + modules --project.rs--> parsed modules --syntax--> -
 |---|---|---|
 | load files, follow `import`; add the embedded standard library | `src/project.rs`, `src/stdlib.rs`, `src/stdlib/*.slab` | `docs/lang/modules.md`, `docs/lang/stdlib.md` |
 | lex + parse (first error only) | `src/syntax/`, `src/diag.rs` | `docs/lang/syntax.md` |
+| keep the code of the Minecraft version being built (`#[minecraft(..)]`) | `src/versions.rs` | `docs/lang/versions.md` |
 | name resolution, types, flow checks -> HIR | `src/sema/` | `docs/lang/semantics.md`, `modules.md` |
 | HIR -> IR (break/continue, loops, structs, builtins, modules -> flat names) | `src/codegen.rs` | `docs/lang/codegen.md` |
 | IR -> typed commands (scoreboard/storage runtime model, recursion stack, scope cleanup, `_uninstall`) | `src/ir.rs`, `src/lower.rs` | `docs/lang/ir.md`, `docs/lang/memory.md` |
@@ -65,17 +67,18 @@ The frontend, `codegen` and `lower` must never `format!` a command, SNBT, JSON o
 
 ## Verifying output against the real game
 
-Unit tests only prove the output matches *our reading of the docs*. Everything is also checked on a real 26.3 dedicated server:
+Unit tests only prove the output matches *our reading of the docs*. Everything is also checked on a real dedicated server of every version:
 
 ```text
-tools/verify_all.sh          # builds and checks all three packs below; prints zoo/programs/e2e: OK|FAILED
+tools/verify_all.sh                     # builds and checks all packs below on every version (about 10 minutes)
+tools/verify_all.sh --minecraft 26.4    # on one version, while working; logs in target/verify/<version>/
 ```
 
 - `examples/zoo.rs` -> `target/zoo`: every supported command variant; passes if the server loads it without parse errors.
 - `examples/programs.rs` -> IR programs whose *results* are read back (`checks.json`-style: `[{cmd, expect | matches, wait}]`).
 - `examples/projects/e2e` + `checks.json` -> compiled from `.slab` source; 257 checks (recursion, loops, `break`/`continue`, structs, lists, strings, objectives, entities, `#[tick]`, `#[every]`, no leftover locals, `_uninstall`, variable indices/coordinates/effect values, f-strings, command results, entity values, string values, selector variables, equality of stored values, enums, methods, Option/Result methods, `run_command`, entity positions, `match` and `if let`). Checks may use `expect`, `matches`, `absent` or `wait`. Run with `--setup "forceload add 0 0"` so entity tests have a loaded chunk.
 
-`tools/verify_pack.py` downloads the official server jar into `target/mc/` (Java 25+ needed; `--jar`/`--java` override). **Run `tools/verify_all.sh` after changing `lower.rs`, `codegen.rs` or anything in `src/datapack/`**, and record surprises in `docs/mc/05-verified-by-slab.md`. Two traps already found that way: `execute store success ... if A if B` doesn't write when `A` fails, and a console-run function executes at the (per-world) spawn point.
+`tools/verify_pack.py` downloads the official server jar into `~/.cache/slab/mc/`, like `slab test` (Java 25+ needed; `--jar`/`--java` override). **Run `tools/verify_all.sh` after changing `lower.rs`, `codegen.rs` or anything in `src/datapack/`**, and record surprises in `docs/mc/05-verified-by-slab.md`. Two traps already found that way: `execute store success ... if A if B` doesn't write when `A` fails, and a console-run function executes at the (per-world) spawn point.
 
 ## Planned features (decided, in this order)
 

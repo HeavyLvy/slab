@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use slab::diag::{Diagnostic, SourceMap};
 use slab::project as proj;
-use slab::sema::{self, ModuleInput};
+use slab::{sema, versions};
 use slab::syntax::ast;
 
 use crate::defs::DefIndex;
@@ -134,9 +134,9 @@ impl Workspace {
             overlay.insert(d.path.clone(), text);
         }
         let (project, _) = proj::load_tolerant(&root_file, &overlay).ok()?;
-        let inputs: Vec<ModuleInput> =
-            project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
-        sema::check_modules_tolerant(&inputs).hir
+        let newest = slab::compile::targets_for(&project.root).last().copied().unwrap_or_default();
+        let selected = versions::select(&project.modules, newest);
+        sema::check_modules_tolerant(&selected.inputs(&project.modules)).hir
     }
 
     /// The document, its project and (when the file was parsed) its module. A file of the
@@ -232,9 +232,18 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
     }
     match proj::load_tolerant(&root_file, &overlay) {
         Ok((project, load_diags)) => {
-            let inputs: Vec<ModuleInput> =
-                project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
-            let t = sema::check_modules_tolerant(&inputs);
+            // problems of every version the project is for; the rest (hover, completion) reads the newest
+            let (mut hir, mut errors, mut warnings) = (None, Vec::new(), Vec::new());
+            for target in slab::compile::targets_for(&project.root) {
+                let selected = versions::select(&project.modules, target);
+                let mut t = sema::check_modules_tolerant(&selected.inputs(&project.modules));
+                selected.explain(&mut t.errors);
+                t.errors.extend(selected.errors);
+                hir = t.hir;
+                errors.push((target, t.errors));
+                warnings.push((target, t.warnings));
+            }
+            let (checked_errors, checked_warnings) = (versions::merge(errors), versions::merge(warnings));
             let naming = slab::compile::lint_warnings(&project, &slab::compile::lint_rules_for(&project.root));
             let modules = project
                 .modules
@@ -255,15 +264,15 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
             let damaged = damaged_regions(&modules[..], &load_diags);
             let outside = |d: &Diagnostic| !damaged.iter().any(|&(file, from, to)| d.file == file && d.span.start >= from && d.span.start < to);
             let mut errors = load_diags;
-            errors.extend(t.errors.into_iter().filter(|d| outside(d)));
+            errors.extend(checked_errors.into_iter().filter(|d| outside(d)));
             errors.sort_by_key(|d| (d.file, d.span.start));
-            let mut warnings: Vec<Diagnostic> = t.warnings.into_iter().filter(|d| outside(d)).collect();
+            let mut warnings: Vec<Diagnostic> = checked_warnings.into_iter().filter(|d| outside(d)).collect();
             warnings.extend(naming.into_iter().filter(|d| outside(d)));
             warnings.sort_by_key(|d| (d.file, d.span.start));
             let sources = project.sources;
             let root = project.root;
             let lines = sources.files.iter().map(|f| LineIndex::new(&f.text)).collect();
-            ProjectState { key, root, root_file: root_file.clone(), standalone, sources, modules, lines, hir: t.hir, errors, warnings, io_error: None }
+            ProjectState { key, root, root_file: root_file.clone(), standalone, sources, modules, lines, hir, errors, warnings, io_error: None }
         }
         Err(message) => ProjectState {
             key,

@@ -1,4 +1,4 @@
-//! slab: a programming language that compiles to a Minecraft Java 26.3 data pack.
+//! slab: a programming language that compiles to a Minecraft Java data pack.
 //!
 //! The compiler frontend never builds command strings itself. It lowers to the
 //! typed values in [`datapack`] and lets that module render, validate and write them.
@@ -20,3 +20,4 @@ pub mod testrun;
 pub mod stdlib;
 pub mod stdref;
 pub mod syntax;
+pub mod versions;

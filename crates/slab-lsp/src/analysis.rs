@@ -258,6 +258,10 @@ impl Walker<'_> {
                 self.block(body);
             }
             StmtKind::Block(b) => self.block(b),
+            StmtKind::Versioned { attr, stmt } => {
+                self.emit(attr.name.span, &attr.name.name, Role::AttrName);
+                self.stmt(stmt);
+            }
             StmtKind::Expr(e) => self.expr(e, Role::Plain),
         }
     }
@@ -496,6 +500,10 @@ fn stmt<'a>(s: &'a ast::Stmt, f: &mut impl FnMut(&'a ast::Expr)) {
             block(body, f);
         }
         StmtKind::Block(b) => block(b, f),
+        StmtKind::Versioned { attr, stmt: inner } => {
+            attr.args.iter().for_each(|a| visit(a, f));
+            stmt(inner, f);
+        }
         StmtKind::Expr(e) => visit(e, f),
     }
 }

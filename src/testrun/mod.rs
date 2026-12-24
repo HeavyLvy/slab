@@ -34,6 +34,8 @@ use server::Server;
 #[derive(Default)]
 pub struct Options {
     pub path: PathBuf,
+    /// The game version (`--minecraft`; default: the newest one the project lists).
+    pub minecraft: Option<String>,
     /// Only the tests whose name contains this.
     pub filter: Option<String>,
     /// Print the tests without running them.
@@ -140,7 +142,7 @@ fn analyse(lines: &[String], name: &str) -> (Vec<String>, Vec<String>, bool) {
 
 /// Builds the project's tests and runs them. `Ok(true)` when every test passed.
 pub fn run(opts: &Options) -> Result<bool, String> {
-    let compiled = compile::compile(&opts.path, &BuildOptions { tests: true, strict_commands: opts.strict_commands.then_some(true), ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
+    let compiled = compile::compile(&opts.path, &BuildOptions { tests: true, minecraft: opts.minecraft.clone(), strict_commands: opts.strict_commands.then_some(true), ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
     for w in &compiled.warnings {
         eprintln!("{}", compiled.sources.render(w));
     }
@@ -163,7 +165,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
     let timeout = Duration::from_secs(opts.timeout.or_else(|| manifest.as_ref().and_then(|m| m.test_timeout).map(|t| t as u64)).unwrap_or(60));
     let seed = opts.seed.or_else(|| manifest.as_ref().and_then(|m| m.test_seed)).unwrap_or(0);
     // checked first: it is the more basic requirement, and needs no Java
-    let jar = fetch::server_jar(compiled.target.name, opts.jar.as_deref(), accepted)?;
+    let jar = fetch::server_jar(compiled.target.server, opts.jar.as_deref(), accepted)?;
     // a jar in our cache was downloaded after the EULA was accepted
     let from_cache = jar.starts_with(fetch::cache_root());
     if !accepted && !from_cache {
@@ -174,7 +176,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
     let java = fetch::find_java(opts.java.as_deref())?;
 
     let port = pick_port(opts.port, holding)?;
-    let dir = compiled.project_dir.join("build").join("test-server");
+    let dir = compiled.build_dir.join("test-server");
     prepare_server_dir(&dir, &compiled, accepted || from_cache, seed, port, holding)?;
     let mode = if opts.realtime { "real time" } else { "stepped time" };
     println!(
@@ -182,7 +184,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         tests.len(),
         if tests.len() == 1 { "" } else { "s" },
         compiled.namespace,
-        compiled.target.name,
+        compiled.target.server,
         dir.join("logs").join("latest.log").display()
     );
 
@@ -242,7 +244,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         } else {
             println!("\nfailures:\n    {}\n\ntest result: FAILED. {passed} passed; {} failed", failed.join("\n    "), failed.len());
             let first = &failed[0];
-            println!("\nto look at it yourself: slab test --filter {first} --hold{}   (same seed: --seed {seed})", if opts.realtime { " --realtime" } else { "" });
+            println!("\nto look at it yourself: slab test --filter {first} --hold{}{}   (same seed: --seed {seed})", if opts.realtime { " --realtime" } else { "" }, opts.minecraft.as_ref().map(|v| format!(" --minecraft {v}")).unwrap_or_default());
         }
     }
     if holding {

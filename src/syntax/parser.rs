@@ -752,6 +752,13 @@ impl Parser {
                 StmtKind::Continue
             }
             Tok::LBrace => StmtKind::Block(self.block()?),
+            Tok::Hash => {
+                let attr = self.attr()?;
+                if attr.name.name != crate::versions::ATTR {
+                    self.record(Diagnostic::new(format!("#[{}] cannot be put on a statement", attr.name.name), attr.span).hint("a statement can only have `#[minecraft(\">=26.4\")]`, which keeps it for those versions"));
+                }
+                StmtKind::Versioned { attr, stmt: Box::new(self.stmt()?) }
+            }
             t if is_ctx_kw(t) => self.context()?,
             _ => self.expr_stmt()?,
         };

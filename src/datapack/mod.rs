@@ -1,4 +1,4 @@
-//! Data pack generation for Minecraft Java 26.3 (data pack format 121.0).
+//! Data pack generation for Minecraft Java ([`TARGETS`] lists the versions).
 //!
 //! This module is the only place that turns program structure into game syntax. The compiler
 //! lowers to the typed values here ([`Command`], [`Function`], [`DataPack`]) and never
@@ -23,6 +23,6 @@ pub use function::{Function, Line};
 pub use json::Json;
 pub use names::{HolderName, Hole, IdOrTag, Objective, ResourceLocation, Word, holder, rl, word};
 pub use nbt::{Compound, Nbt, NbtPath, PathNode};
-pub use target::{TARGETS, Target};
+pub use target::{TARGETS, Target, Version, names as target_names};
 pub use pack::{BuildError, DataPack, Diagnostic, PACK_FORMAT, Tag, TagEntry};
 pub use text::{ClickEvent, Color, Content, HoverEvent, Style, Text};

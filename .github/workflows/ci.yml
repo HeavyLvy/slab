@@ -45,8 +45,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/slab
-          key: minecraft-server-26.3
-      - run: cargo run -q -- test examples/projects/tested --accept-eula
+          key: minecraft-server-${{ hashFiles('src/datapack/target.rs') }}
+      # every Minecraft version slab builds for
+      - run: cargo run -q -- test examples/projects/tested --accept-eula --all
 
   extension:
     runs-on: ubuntu-latest

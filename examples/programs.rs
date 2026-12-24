@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use slab::datapack::Nbt;
+use slab::datapack::{Nbt, Target};
 use slab::ir::*;
 use slab::lower::lower;
 
@@ -279,13 +279,16 @@ fn program() -> Program {
 
 fn main() {
     let out: PathBuf = std::env::args().nth(1).unwrap_or_else(|| "target/programs".into()).into();
-    let pack = match lower(&program()) {
+    let mut pack = match lower(&program()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("lowering failed: {e}");
             std::process::exit(1);
         }
     };
+    if let Some(v) = std::env::args().nth(2) {
+        pack.set_target(Target::parse(&v).expect("a version slab builds for"));
+    }
     if let Err(e) = pack.write_dir(&out, true) {
         eprintln!("{e}");
         std::process::exit(1);

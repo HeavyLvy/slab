@@ -72,7 +72,7 @@ objective_decl := 'objective' IDENT '=' expr ';'        // expr: criteria string
 type        := [IDENT '::'] IDENT [ '<' type (',' type)* '>' ]   // int, bool, str, list<int>, Player, util::Point
 
 block       := '{' stmt* '}'
-stmt        := let_stmt | macro_call | start_stmt | if_stmt | if_let_stmt | match_expr [';'] | while_stmt | loop_stmt | for_stmt
+stmt        := attr stmt | let_stmt | macro_call | start_stmt | if_stmt | if_let_stmt | match_expr [';'] | while_stmt | loop_stmt | for_stmt
              | 'return' [expr] ';' | 'break' ';' | 'continue' ';'
              | context_stmt | block
              | expr ( assign_op expr )? ';'
@@ -149,6 +149,7 @@ The head of `match`, `if let` and `if` is parsed like other heads: `Name {` is n
 | `fn` | IR `Function`. Parameters and return types are `int`, `bool` (scoreboard), or `str`, `list<T>`, structs (storage). |
 | `#[load]` / `#[tick]` | IR `Entry::Load` / `Entry::Tick`. No parameters. |
 | `#[every(N)]` | Runs every `N` ticks (`N` an integer or time literal). Lowers to a tick function with a global countdown (`every(1s)` == `every(20)`). |
+| `#[minecraft(">=26.4")]` | Keeps the item only when building for those Minecraft versions; also allowed on `impl` methods and on statements ([versions.md](versions.md)). |
 | `global`, `const` | IR `Global` (initial value must be constant) / compile-time constant. Globals persist across ticks and `/reload`. |
 | `struct` | A compound in command storage; `p.x` is a field path. Only `int`/`bool`/`str`/`list`/struct fields. |
 | `let`, `let mut` | Locals. Immutable unless `mut` (checked by the type checker). Type inferred from the initializer if omitted. |

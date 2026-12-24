@@ -5,15 +5,16 @@ use std::path::Path;
 
 use crate::codegen;
 use crate::cost;
-use crate::datapack::{DataPack, ResourceLocation, Target, Word};
+use crate::datapack::{DataPack, ResourceLocation, TARGETS, Target, Word};
 use crate::diag::{Diagnostic, Severity, SourceMap};
 use crate::lint;
 use crate::lower;
 use crate::manifest::{self, Manifest};
 use crate::project::{self, LoadError};
-use crate::sema::{self, ModuleInput};
+use crate::sema;
+use crate::versions;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Options {
     /// The data pack namespace (also the objective and storage prefix). Defaults to the project
     /// directory's name.
@@ -23,7 +24,8 @@ pub struct Options {
     pub abort_on_unwrap: bool,
     /// The pack id `datapack disable` uses; defaults to `file/<namespace>` (`--pack-id`).
     pub pack_id: Option<String>,
-    /// The Minecraft version to build for, such as `26.3` (`--minecraft`; default: `Slab.toml`, then the newest).
+    /// The Minecraft version to build for, such as `26.4` (`--minecraft`; default: the newest one
+    /// `Slab.toml` lists, else the newest there is).
     pub minecraft: Option<String>,
     /// Set the game's `max_command_sequence_length` to this when the pack loads (`--command-limit`;
     /// default: `Slab.toml`, else leave it alone).
@@ -57,8 +59,9 @@ pub struct Compiled {
     /// The project directory: the one with `Slab.toml`, or the one with `main.slab`.
     pub project_dir: std::path::PathBuf,
     pub target: Target,
-    /// Plain-text warnings that belong to no source line (an untried Minecraft version).
-    pub notices: Vec<String>,
+    /// Where the output goes unless told otherwise: `<project>/build`, and `<project>/build/26.4`
+    /// in a project for several versions.
+    pub build_dir: std::path::PathBuf,
     pub warnings: Vec<Diagnostic>,
     pub sources: SourceMap,
     /// The `#[test]` functions, when built with `Options::tests`.
@@ -116,13 +119,21 @@ pub fn validate_namespace(ns: &str) -> Result<(), String> {
 pub struct Checked {
     pub sources: SourceMap,
     pub warnings: Vec<Diagnostic>,
+    /// Of the newest version.
     pub functions: usize,
     pub modules: usize,
+    /// The versions it was checked for, oldest first.
+    pub targets: Vec<Target>,
 }
 
-type Loaded = (project::Project, sema::Checked, std::path::PathBuf, Option<Manifest>);
+/// A project that was read but not checked: what every version it is built for starts from.
+struct Loaded {
+    project: project::Project,
+    project_dir: std::path::PathBuf,
+    manifest: Option<Manifest>,
+}
 
-fn load_and_check(entry: &Path) -> Result<Loaded, CompileError> {
+fn load(entry: &Path) -> Result<Loaded, CompileError> {
     let root_file = project::find_root_file(entry).map_err(CompileError::Io)?;
     let project = match project::load(&root_file) {
         Ok(p) => p,
@@ -131,18 +142,50 @@ fn load_and_check(entry: &Path) -> Result<Loaded, CompileError> {
     };
     // a mistake in Slab.toml is reported even when only checking
     let (project_dir, manifest) = project_manifest(&project.root)?;
-    let inputs: Vec<ModuleInput> = project.modules.iter().map(|m| ModuleInput { name: &m.name, file: m.file, program: &m.program, std: m.std }).collect();
-    let mut lints = lint_warnings(&project, &lint_rules(&project_dir, manifest.as_ref()));
-    match sema::check_modules(&inputs) {
-        Ok(mut checked) => {
-            checked.warnings.append(&mut lints);
-            Ok((project, checked, project_dir, manifest))
-        }
-        Err(mut report) => {
-            report.warnings.append(&mut lints);
-            Err(CompileError::Source { sources: project.sources, errors: report.errors, warnings: report.warnings })
-        }
+    Ok(Loaded { project, project_dir, manifest })
+}
+
+impl Loaded {
+    /// Type-checks the code there is for `target`.
+    fn check(&self, target: Target) -> Result<sema::Checked, CompileError> {
+        let selected = versions::select(&self.project.modules, target);
+        let mut lints = lint_warnings(&self.project, &lint_rules(&self.project_dir, self.manifest.as_ref()));
+        let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
+            Ok(mut checked) if selected.errors.is_empty() => {
+                checked.warnings.append(&mut lints);
+                return Ok(checked);
+            }
+            Ok(checked) => (Vec::new(), checked.warnings),
+            Err(report) => (report.errors, report.warnings),
+        };
+        selected.explain(&mut errors);
+        errors.extend(selected.errors);
+        errors.sort_by_key(|d| (d.file, d.span.start));
+        warnings.append(&mut lints);
+        Err(CompileError::Source { sources: self.project.sources.clone(), errors, warnings })
     }
+}
+
+/// The versions `Slab.toml` lists, oldest first: the newest there is when it lists none.
+fn listed(manifest: Option<&Manifest>) -> Result<Vec<Target>, String> {
+    let named = manifest.map_or(&[][..], |m| &m.minecraft);
+    if named.is_empty() {
+        return Ok(vec![Target::LATEST]);
+    }
+    let named = named.iter().map(|v| Target::parse(v)).collect::<Result<Vec<_>, _>>()?;
+    Ok(TARGETS.iter().filter(|t| named.contains(t)).copied().collect())
+}
+
+/// The versions the project at `entry` is for, oldest first (`slab build --all`).
+pub fn targets(entry: &Path) -> Result<Vec<Target>, CompileError> {
+    let root_file = project::find_root_file(entry).map_err(CompileError::Io)?;
+    let (_, manifest) = project_manifest(root_file.parent().unwrap_or(Path::new(".")))?;
+    listed(manifest.as_ref()).map_err(CompileError::Io)
+}
+
+/// [`targets`] for the language server: the newest version when `Slab.toml` cannot be read.
+pub fn targets_for(root: &Path) -> Vec<Target> {
+    project_manifest(root).ok().and_then(|(_, m)| listed(m.as_ref()).ok()).unwrap_or_else(|| vec![Target::LATEST])
 }
 
 /// The style warnings of the project's own modules (not the library's).
@@ -163,14 +206,36 @@ pub fn lint_rules_for(root: &Path) -> lint::Rules {
     }
 }
 
-/// Parses and type-checks a project.
+/// Parses and type-checks a project, for every version it lists.
 pub fn check(entry: &Path) -> Result<Checked, CompileError> {
-    let loaded = load_and_check(entry)?;
-    let (project, checked, ..) = &loaded;
-    let (functions, modules) = (checked.hir.fns.iter().filter(|f| !f.std).count(), project.modules.iter().filter(|m| !m.std).count());
-    // some limits only show when the commands are made, so make them (tests too) and drop them
-    let compiled = generate(loaded, &Options { tests: true, ..Options::default() })?;
-    Ok(Checked { functions, modules, warnings: compiled.warnings, sources: compiled.sources })
+    let loaded = load(entry)?;
+    let targets = listed(loaded.manifest.as_ref()).map_err(CompileError::Io)?;
+    let modules = loaded.project.modules.iter().filter(|m| !m.std).count();
+    let (mut functions, mut errors, mut warnings) = (0, Vec::new(), Vec::new());
+    for &target in &targets {
+        // some limits only show when the commands are made, so make them (tests too) and drop them
+        let result = loaded.check(target).and_then(|checked| {
+            functions = checked.hir.fns.iter().filter(|f| !f.std).count();
+            generate(&loaded, checked, target, &Options { tests: true, ..Options::default() })
+        });
+        match result {
+            Ok(c) => warnings.push((target, c.warnings)),
+            Err(CompileError::Source { errors: e, warnings: w, .. }) => {
+                errors.push((target, e));
+                warnings.push((target, w));
+            }
+            Err(other) => return Err(other),
+        }
+    }
+    let failed = !errors.is_empty();
+    for t in &targets {
+        // a version without errors counts too, for telling apart what only some versions have
+        if !errors.iter().any(|(e, _)| e == t) {
+            errors.push((*t, Vec::new()));
+        }
+    }
+    let (errors, warnings, sources) = (versions::merge(errors), versions::merge(warnings), loaded.project.sources);
+    if failed { Err(CompileError::Source { sources, errors, warnings }) } else { Ok(Checked { functions, modules, warnings, sources, targets }) }
 }
 
 /// The `Slab.toml` of the project whose source root is `root` (`<project>/src`), and the project's
@@ -227,18 +292,22 @@ fn with_commas(n: u64) -> String {
     out
 }
 
-/// Compiles a project to a data pack. Settings come from the command line, then `Slab.toml`.
+/// Compiles a project to a data pack for one Minecraft version. Settings come from the command
+/// line, then `Slab.toml`.
 pub fn compile(entry: &Path, opts: &Options) -> Result<Compiled, CompileError> {
-    generate(load_and_check(entry)?, opts)
+    let loaded = load(entry)?;
+    let target = match &opts.minecraft {
+        Some(v) => Target::parse(v).map_err(CompileError::Io)?,
+        None => listed(loaded.manifest.as_ref()).map_err(CompileError::Io)?.last().copied().unwrap_or_default(),
+    };
+    let checked = loaded.check(target)?;
+    generate(&loaded, checked, target, opts)
 }
 
-fn generate((project, checked, project_dir, manifest): Loaded, opts: &Options) -> Result<Compiled, CompileError> {
-    let namespace = opts.namespace.clone().or_else(|| manifest.as_ref().map(Manifest::namespace)).unwrap_or_else(|| default_namespace(&project_dir));
+fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Options) -> Result<Compiled, CompileError> {
+    let Loaded { project, project_dir, manifest } = loaded;
+    let namespace = opts.namespace.clone().or_else(|| manifest.as_ref().map(Manifest::namespace)).unwrap_or_else(|| default_namespace(project_dir));
     validate_namespace(&namespace).map_err(CompileError::Io)?;
-    let target = match opts.minecraft.clone().or_else(|| manifest.as_ref().and_then(|m| m.minecraft.clone())) {
-        Some(v) => Target::parse(&v).map_err(CompileError::Io)?,
-        None => Target::default(),
-    };
     let manifest_description = manifest.as_ref().and_then(|m| m.description.clone()).filter(|d| !d.trim().is_empty());
     let description = opts.description.clone().or(manifest_description).unwrap_or_else(|| format!("{namespace} (compiled by slab)"));
     let abort_on_unwrap = opts.abort_on_unwrap || manifest.as_ref().and_then(|m| m.abort_on_unwrap).unwrap_or(false);
@@ -292,7 +361,11 @@ fn generate((project, checked, project_dir, manifest): Loaded, opts: &Options) -
             Some(TestCase { name: t.name.clone(), function, at, strict_commands: t.strict_commands, max_commands: t.max_commands })
         })
         .collect();
-    Ok(Compiled { pack, namespace, project_dir, target, notices: target.caveat().into_iter().collect(), warnings, sources: project.sources, tests })
+    let mut build_dir = project_dir.join("build");
+    if manifest.as_ref().is_some_and(|m| m.minecraft.len() > 1) {
+        build_dir.push(target.name);
+    }
+    Ok(Compiled { pack, namespace, project_dir: project_dir.clone(), target, build_dir, warnings, sources: project.sources.clone(), tests })
 }
 
 #[cfg(test)]
@@ -336,6 +409,106 @@ mod tests {
 
     fn fn_text(c: &Compiled, id: &str) -> String {
         c.pack.function(&ResourceLocation::parse(id).unwrap()).unwrap_or_else(|| panic!("no function {id}")).render()
+    }
+
+    fn build_for(version: &str, files: &[(&str, &str)]) -> Result<Compiled, String> {
+        let d = Dir::new("v", files);
+        compile(&d.0, &Options { namespace: Some("t".into()), minecraft: Some(version.into()), ..Options::default() }).map_err(|e| e.render())
+    }
+
+    #[test]
+    fn version_attributes_keep_the_code_of_one_version() {
+        let files = [
+            (
+                "main.slab",
+                r#"import game::*;
+#[minecraft(">=26.4")] import cold;
+struct Pos { x: int }
+impl Pos {
+    #[minecraft(">=26.4")] fn name(self) -> str { return "new"; }
+    #[minecraft("<26.4")] fn name(self) -> str { return "old"; }
+}
+#[minecraft(">=26.4")] fn chill() { cold::chill(); }
+#[minecraft("<26.4")] fn chill() { say("slow"); }
+macro both() { #[minecraft(">=26.4")] say("macro new"); #[minecraft("<26.4")] say("macro old"); }
+fn pick() -> int {
+    #[minecraft(">=26.4")] { return 4; }
+    #[minecraft("<26.4")] return 3;
+}
+global picked: int = 0;
+#[minecraft(">=26.2", "<26.4")] #[load] fn middle() { say("middle"); }
+#[load]
+fn boot() {
+    chill();
+    both!();
+    #[minecraft(">=26.4")] let word = "four";
+    #[minecraft("<26.4")] let word = "three";
+    say(word);
+    picked = pick();
+    let p = Pos { x: 1 };
+    say(p.name());
+    match picked { 1 => { #[minecraft("26.3")] say("arm"); } _ => {} }
+}
+"#,
+            ),
+            // would not compile, but is only imported for 26.4
+            ("cold.slab", "import game::*;\n#[minecraft(\">=26.4\")] const WORD: str = \"freeze\";\npub fn chill() { say(WORD); }\n"),
+        ];
+        let text = |v: &str| -> String {
+            let c = build_for(v, &files).unwrap_or_else(|e| panic!("{v}: {e}"));
+            c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n")
+        };
+        let (new, old, first) = (text("26.4"), text("26.3"), text("26.1"));
+        for (yes, no) in [("freeze", "say slow"), ("macro new", "macro old"), ("four", "three"), ("\"new\"", "\"old\"")] {
+            assert!(new.contains(yes) && !new.contains(no), "26.4 has {yes}, not {no}\n{new}");
+            assert!(old.contains(no) && !old.contains(yes), "26.3 has {no}, not {yes}\n{old}");
+        }
+        assert!(old.contains("say middle") && !new.contains("say middle") && !first.contains("say middle"));
+        assert!(old.contains("say arm") && !new.contains("say arm") && !first.contains("say arm"));
+    }
+
+    #[test]
+    fn what_a_version_does_not_have_is_explained() {
+        let err = |v: &str, main: &str| build_for(v, &[("main.slab", main)]).err().unwrap_or_else(|| panic!("should not compile: {main}"));
+        let only = |item: &str, body: &str| format!("import std::*;\n#[minecraft(\">=26.4\")] {item}\n#[load] fn boot() {{ {body} }}");
+        for (item, body, name) in [
+            ("fn chill() {}", "chill();", "chill"),
+            ("const COLD: int = 1;", "print(COLD);", "COLD"),
+            ("struct Ice { x: int }", "let i = Ice { x: 1 }; print(i.x);", "Ice"),
+            ("macro frost() { print(1); }", "frost!();", "frost"),
+        ] {
+            let e = err("26.3", &only(item, body));
+            assert!(e.contains(&format!("`{name}` is not there in Minecraft 26.3: it is declared for `>=26.4`")) && e.contains("in a block for the versions that have it"), "{e}");
+            assert!(build_for("26.4", &[("main.slab", &only(item, body))]).is_ok(), "{item}");
+        }
+        // a plain mistake stays what it was
+        assert!(err("26.3", &only("fn chill() {}", "chil();")).contains("cannot find function `chil`"));
+
+        let e = err("26.4", "#[minecraft(\">=26.9\")] fn f() {}");
+        assert!(e.contains("no version slab builds for is `>=26.9`") && e.contains("26.1, 26.2, 26.3 and 26.4"), "{e}");
+        assert!(err("26.4", "#[minecraft(\"new\")] fn f() {}").contains("`new` is not a version requirement"));
+        assert!(err("26.4", "#[minecraft(\">=26.4.1\")] fn f() {}").contains("write `>=26.4`"));
+        assert!(err("26.4", "#[minecraft] fn f() {}").contains("needs a version"));
+        assert!(err("26.4", "#[minecraft(26)] fn f() {}").contains("written in quotes"));
+        assert!(err("26.4", "fn f() { #[tick] { } }").contains("#[tick] cannot be put on a statement"));
+        // both hold for 26.4: two functions with one name
+        assert!(err("26.4", "#[minecraft(\">=26.3\")] fn f() {}\n#[minecraft(\"26.4\")] fn f() {}").contains("`f`"));
+    }
+
+    #[test]
+    fn checking_covers_every_listed_version() {
+        let toml = "[project]\nname = \"t\"\nminecraft = [\"26.2\", \"26.3\", \"26.4\"]\n";
+        let check_main = |main: &str| {
+            let d = Dir::new("c", &[("Slab.toml", toml), ("src/main.slab", main)]);
+            check(&d.0).map(|c| c.targets.len()).map_err(|e| e.render())
+        };
+        assert_eq!(check_main("fn f() {}"), Ok(3));
+        // wrong everywhere: said once, without a version
+        let e = check_main("fn f() { let x: int = \"a\"; }").unwrap_err();
+        assert!(e.contains("due to 1 error\n") && !e.contains("when building for"), "{e}");
+        // wrong in the code of some versions: they are named
+        let e = check_main("#[minecraft(\"<26.4\")] fn f() { let x: int = \"a\"; }").unwrap_err();
+        assert!(e.contains("due to 1 error\n") && e.contains("(when building for Minecraft 26.2, 26.3)"), "{e}");
     }
 
     #[test]

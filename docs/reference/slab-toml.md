@@ -8,7 +8,7 @@ name = "my_game"                 # required
 version = "0.1.0"
 description = "Shown by /datapack list"
 namespace = "my_game"            # optional
-minecraft = "26.3"               # optional
+minecraft = "26.4"               # optional; or a list: ["26.3", "26.4"]
 
 [build]
 abort-on-unwrap = false
@@ -35,7 +35,7 @@ strict-commands = false
 | `version` | Free text, for you. |
 | `description` | Shown by `/datapack list`. |
 | `namespace` | The pack's namespace, when it should differ from the name. Lowercase letters, digits and `_ - . +`. It is the prefix of everything the pack creates (`<namespace>:boot`, the scoreboard objective `<namespace>`, the storage `<namespace>:vars`). |
-| `minecraft` | The game version the pack is for: `26.1`, `26.2` or `26.3` (a patch release such as `26.1.2` counts as its family). It sets the data pack format in `pack.mcmeta` (26.1 is 101.1, 26.2 is 107.1, 26.3 is 121.0). Only 26.3 has been run against a real server: building for another version works but prints a warning. Versions before 26.1 are refused. Default: `26.3`. |
+| `minecraft` | The game version the pack is for, or a list of them on one line: `26.1`, `26.2`, `26.3` and `26.4` (a patch release such as `26.4.1` counts as its family). `slab build` and `slab test` use the newest one unless told otherwise, and `slab check` covers all of them: see [Several Minecraft versions](../lang/versions.md). The version sets the data pack format in `pack.mcmeta` (101.1, 107.1, 121.0 and 129.0). Default: the newest, `26.4`. |
 
 ## `[build]`
 
@@ -62,6 +62,6 @@ strict-commands = false
 | `naming` | `"warn"` (default) reports names that break the [naming conventions](style.md) as warnings; `"off"` turns that off. The warnings never stop a build. |
 | `own-storage` | `"warn"` (default) warns about a `run_command` that names the storage where slab keeps the pack's variables (`<namespace>:globals`, `<namespace>:vars`): slab cannot check such a command, and it breaks when the variable is renamed. `"off"` turns it off. |
 
-Only this part of TOML is read: tables, and `key = "text"`, `true`/`false` or a number, with `#` comments. A key slab does not know is an error that names the line, so a typo cannot be ignored silently.
+Only this part of TOML is read: tables, and `key = "text"`, `true`/`false`, a number or a list of texts on one line, with `#` comments. A key slab does not know is an error that names the line, so a typo cannot be ignored silently.
 
 The same settings exist as [command line options](cli.md), and those win.

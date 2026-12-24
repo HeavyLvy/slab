@@ -1,0 +1,65 @@
+# Several Minecraft versions from one project
+
+A project can be built for more than one Minecraft version. Each version gets its own data pack.
+
+```toml
+[project]
+name = "my_game"
+minecraft = ["26.3", "26.4"]
+```
+
+| Command | Versions |
+|---|---|
+| `slab build`, `slab test` | the newest one in the list |
+| `slab build --minecraft 26.3`, `slab test --minecraft 26.3` | that one, listed or not |
+| `slab build --all`, `slab test --all` | every one in the list |
+| `slab check`, the editor | always every one in the list |
+
+A project that lists several versions gets a folder for each: `build/26.3/my_game` and `build/26.4/my_game`. With one version, or none, the pack stays in `build/my_game`. A project that names no version is built for the newest one slab knows.
+
+## Code for some versions only
+
+`#[minecraft(..)]` keeps an item or a statement only when building for the versions it names:
+
+```slab
+import game::*;
+
+#[minecraft(">=26.4")]
+fn chill(who: Entity) { effect::give(who, "minecraft:freezing", 5s, 0); }
+
+#[minecraft("<26.4")]
+fn chill(who: Entity) { effect::give(who, "minecraft:slowness", 5s, 0); }
+
+#[load]
+fn boot() {
+    let pig = summon("minecraft:pig", 0, 100, 0);
+    chill(pig);
+    #[minecraft(">=26.4")] {
+        say("Welcome to Deep Freeze");
+    }
+}
+```
+
+* Write a version with `<`, `<=`, `>=` or `>` in front, or alone for exactly that one. With several, all must hold: `#[minecraft(">=26.1", "<26.4")]`.
+* It goes on every kind of item (functions, constants, globals, structs, enums, `impl` blocks and single methods, objectives, selectors, macros, imports) and on any statement. On a `let`, the variable is there for the code after it, as usual.
+* A patch release reads the same packs as its family, so `>=26.4.1` is an error that says to write `>=26.4`.
+* A requirement that no version slab builds for can meet is an error, because it is always a typo.
+
+Using something a version does not have is an error that says so:
+
+```text
+error: `chill` is not there in Minecraft 26.3: it is declared for `>=26.4`
+  = hint: declare a `chill` for the other versions too, or put the use in a block for the versions that have it: `#[minecraft(">=26.4")] { .. }`
+```
+
+A problem that only some of the versions have names them: `.. (when building for Minecraft 26.3)`.
+
+**Not checked yet:** whether an id (`minecraft:freezing`) or a command in `run_command` exists in a version. The server refuses the function that has it, so `slab test --all` finds it when the text is fixed. Checking it in the compiler is step 3 of the [plan](plan-versions.md).
+
+## How it works
+
+`src/versions.rs` takes the parsed modules and one version, and removes what is not for it. This happens before macros are expanded and anything is checked, so no other phase knows about versions. A module that only removed code imports is left out as well. What was removed is remembered, and a "not found" error about one of those names is rewritten to the message above.
+
+`slab check` and the language server do this once for each version and merge the results. Hover and completion in the editor use the newest version.
+
+The versions are listed in `src/datapack/target.rs`. `tools/verify_all.sh` runs every test pack on a real server of each.

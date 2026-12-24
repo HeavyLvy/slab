@@ -50,7 +50,10 @@ build options (they override Slab.toml):
   --pack-id ID           the pack id for that (default: file/<namespace>)
   --task-budget N        commands a `task fn` may use per tick (default 30000)
   --command-limit N      set the game's commands-per-tick limit to N when the pack loads (see docs)
-  --minecraft VERSION    the game version to build for: 26.1, 26.2 or 26.3 (default: Slab.toml, else 26.3)";
+
+version options, for build and test (Slab.toml lists the versions: minecraft = [\"26.3\", \"26.4\"]):
+  --minecraft VERSION    this Minecraft version, listed or not (default: the newest one listed, else the newest there is)
+  --all                  every version listed, one after the other";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -110,7 +113,8 @@ fn check(path: &Path) -> ExitCode {
     match compile::check(path) {
         Ok(c) => {
             print_warnings(&c.sources, &c.warnings);
-            println!("ok: {}, {}, {}", plural(c.modules, "module"), plural(c.functions, "function"), plural(c.warnings.len(), "warning"));
+            let versions: Vec<&str> = c.targets.iter().map(|t| t.name).collect();
+            println!("ok for Minecraft {}: {}, {}, {}", versions.join(", "), plural(c.modules, "module"), plural(c.functions, "function"), plural(c.warnings.len(), "warning"));
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -126,11 +130,13 @@ struct BuildArgs {
     zip: bool,
     /// Rebuild whenever a source file changes (`--watch`).
     watch: bool,
+    /// Every version `Slab.toml` lists (`--all`).
+    all: bool,
     opts: Options,
 }
 
 fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
-    let mut b = BuildArgs { path: PathBuf::from("."), out: None, zip: false, watch: false, opts: Options::default() };
+    let mut b = BuildArgs { path: PathBuf::from("."), out: None, zip: false, watch: false, all: false, opts: Options::default() };
     let mut path_set = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -138,6 +144,7 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
         match a.as_str() {
             "-o" | "--out" => b.out = Some(PathBuf::from(value(a)?)),
             "--zip" => b.zip = true,
+            "--all" => b.all = true,
             "-w" | "--watch" => b.watch = true,
             "--namespace" => b.opts.namespace = Some(value(a)?),
             "--description" => b.opts.description = Some(value(a)?),
@@ -156,8 +163,13 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
             }
         }
     }
+    if b.all && b.opts.minecraft.is_some() {
+        return Err(ALL_AND_ONE.into());
+    }
     Ok(b)
 }
+
+const ALL_AND_ONE: &str = "`--all` and `--minecraft` cannot be used together: one is every version, the other is one";
 
 fn build(args: &[String]) -> ExitCode {
     let b = match parse_build_args(args) {
@@ -235,7 +247,32 @@ fn watch(b: &BuildArgs) -> ExitCode {
 }
 
 fn build_once(b: &BuildArgs) -> ExitCode {
-    let compiled = match compile::compile(&b.path, &b.opts) {
+    if !b.all {
+        return build_version(b, &b.opts, b.out.clone());
+    }
+    let targets = match compile::targets(&b.path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprint!("{}", e.render());
+            return ExitCode::from(1);
+        }
+    };
+    let mut status = ExitCode::SUCCESS;
+    for t in targets {
+        let opts = Options { minecraft: Some(t.name.to_owned()), ..b.opts.clone() };
+        // one after the other in the same folder would leave only the last
+        let result = build_version(b, &opts, b.out.as_ref().map(|o| o.join(t.name)));
+        if result != ExitCode::SUCCESS {
+            eprintln!("error: not built for Minecraft {t}\n");
+            status = result;
+        }
+    }
+    status
+}
+
+/// Builds the pack for one version, into `out` or the project's build folder.
+fn build_version(b: &BuildArgs, opts: &Options, out: Option<PathBuf>) -> ExitCode {
+    let compiled = match compile::compile(&b.path, opts) {
         Ok(c) => c,
         Err(e) => {
             eprint!("{}", e.render());
@@ -243,11 +280,8 @@ fn build_once(b: &BuildArgs) -> ExitCode {
         }
     };
     print_warnings(&compiled.sources, &compiled.warnings);
-    for n in &compiled.notices {
-        eprintln!("warning: {n}");
-    }
 
-    let out = b.out.clone().unwrap_or_else(|| compiled.project_dir.join("build").join(&compiled.namespace));
+    let out = out.unwrap_or_else(|| compiled.build_dir.join(&compiled.namespace));
     if let Err(e) = compiled.pack.write_dir(&out, true) {
         eprintln!("error: {e}");
         return ExitCode::from(1);
@@ -269,6 +303,7 @@ fn test(args: &[String]) -> ExitCode {
     let mut opts = slab::testrun::Options { path: PathBuf::from("."), ..Default::default() };
     let mut it = args.iter();
     let mut path_given = false;
+    let mut all = false;
     while let Some(a) = it.next() {
         let mut value = |what: &str| it.next().cloned().ok_or_else(|| format!("`{a}` needs {what}"));
         let result: Result<(), String> = match a.as_str() {
@@ -276,6 +311,11 @@ fn test(args: &[String]) -> ExitCode {
                 opts.accept_eula = true;
                 Ok(())
             }
+            "--all" => {
+                all = true;
+                Ok(())
+            }
+            "--minecraft" => value("a version").map(|v| opts.minecraft = Some(v)),
             "--list" => {
                 opts.list = true;
                 Ok(())
@@ -318,6 +358,9 @@ fn test(args: &[String]) -> ExitCode {
             return usage_error(&msg);
         }
     }
+    if all {
+        return test_all(opts);
+    }
     match slab::testrun::run(&opts) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
@@ -326,6 +369,40 @@ fn test(args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// `slab test --all`: the tests on a server of every version the project lists.
+fn test_all(mut opts: slab::testrun::Options) -> ExitCode {
+    if opts.minecraft.is_some() {
+        return usage_error(ALL_AND_ONE);
+    }
+    if opts.hold || opts.serve {
+        return usage_error("`--hold` and `--serve` keep one server: choose its version with `--minecraft` instead of `--all`");
+    }
+    if opts.jar.is_some() || std::env::var_os("SLAB_SERVER_JAR").is_some() {
+        return usage_error("a server jar (`--jar`, SLAB_SERVER_JAR) is one version: leave it out with `--all`, or choose the version with `--minecraft`");
+    }
+    let targets = match compile::targets(&opts.path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprint!("{}", e.render());
+            return ExitCode::from(1);
+        }
+    };
+    let mut results = Vec::new();
+    for t in targets {
+        opts.minecraft = Some(t.name.to_owned());
+        let ok = slab::testrun::run(&opts).unwrap_or_else(|message| {
+            eprintln!("error: {}", message.trim_start_matches("error: "));
+            false
+        });
+        println!();
+        results.push((t, ok));
+    }
+    for (t, ok) in &results {
+        println!("Minecraft {t}: {}", if *ok { "ok" } else { "FAILED" });
+    }
+    if results.iter().all(|r| r.1) { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
 /// The `.slab` files under `path`: the file itself, or every file in the directory (a project's
