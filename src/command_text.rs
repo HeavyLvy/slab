@@ -472,7 +472,7 @@ impl Reader<'_> {
             "swizzle" => {
                 let p = self.word();
                 let twice = p.text.chars().enumerate().any(|(i, c)| p.text.chars().take(i).any(|d| d == c));
-                if p.has_hole() || !twice && p.text.chars().all(|c| matches!(c, 'x' | 'y' | 'z')) { Ok(()) } else { self.fail(p.at, format!("expected axes such as `xz`, found `{}`", p.text)) }
+                if p.has_hole() || !twice && p.text.chars().all(|c| matches!(c, 'x'..='z')) { Ok(()) } else { self.fail(p.at, format!("expected axes such as `xz`, found `{}`", p.text)) }
             }
             "hex_color" => {
                 let p = self.word();
