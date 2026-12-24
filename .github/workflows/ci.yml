@@ -15,6 +15,27 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # the releases have programs for these two as well
+  other-systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace --locked
+      - name: a new project builds
+        shell: bash
+        run: |
+          slab="$PWD/target/debug/slab"
+          cd "$RUNNER_TEMP"
+          "$slab" new hello
+          cd hello
+          "$slab" build --zip
+          test -s build/hello.zip
+
   rust:
     runs-on: ubuntu-latest
     steps:
