@@ -56,6 +56,10 @@ Rewrites `.slab` files in the canonical layout described in [Style and naming](s
 
 A file with a syntax error is reported and left as it is. The language server offers the same formatting as "Format Document".
 
+## `slab mods PATH.. [--minecraft VERSION]`
+
+Reads the [ids of your mods](../lang/ids.md#mods-and-other-data-packs) from their jars, so that slab can check them and the editor can complete them. `PATH` is a folder with jars, or a jar. It writes `mods-<version>.txt` next to `Slab.toml`. `--minecraft` is needed when the project is for several versions.
+
 ## `slab test`
 
 ```text

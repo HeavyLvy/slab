@@ -37,7 +37,7 @@ pub struct Completion {
 
 /// Completes a command, without a `/` in front.
 pub fn complete(text: &Text, around: &Around) -> Completion {
-    let mut c = Completer { r: Reader { units: &text.units, pos: 0, around, names: Vec::new() }, out: Completion::default() };
+    let mut c = Completer { r: Reader { units: &text.units, pos: 0, around, names: Vec::new(), doubts: Vec::new() }, out: Completion::default() };
     c.command();
     let mut seen = std::collections::HashSet::new();
     c.out.items.retain(|i| seen.insert(i.text.clone()));
@@ -64,10 +64,22 @@ pub fn ids_like(registry: &str, tags: bool, typed: &str, around: &Around) -> Vec
         let filter = if whole || plain { text.clone() } else { format!("{mark}{name}") };
         out.push(Suggestion { filter, text, detail, kind: Kind::Id });
     }
-    let fits = |s: &Suggestion| s.filter.trim_start_matches('#').contains(typed);
-    out.retain(fits);
+    if let Some(mods) = around.others.mods_for(around.target) {
+        for (ns, name) in mods.names(&registry) {
+            let text = format!("{mark}{ns}:{name}");
+            // `cogw` and `create:cogw` both find it
+            out.push(Suggestion { filter: if whole { text.clone() } else { format!("{mark}{name}") }, text, detail: String::new(), kind: Kind::Id });
+        }
+    }
+    out.retain(|s| s.filter.trim_start_matches('#').contains(typed));
+    // the best ones first, as there can be tens of thousands with mods
+    out.sort_by_key(|s| !s.filter.trim_start_matches('#').starts_with(typed));
+    out.truncate(MOST);
     out
 }
+
+/// How many suggestions there are at most; with this many, typing on can bring others.
+pub const MOST: usize = 2000;
 
 struct Completer<'a> {
     r: Reader<'a>,
@@ -258,7 +270,7 @@ mod tests {
     }
 
     fn at_version(version: &str, text: &str) -> (usize, Vec<String>) {
-        let around = Around { target: Target::parse(version).unwrap(), uses: &[], commands: &["somemod".to_owned()] };
+        let around = Around { target: Target::parse(version).unwrap(), others: crate::mods::Others::default(), commands: &["somemod".to_owned()] };
         let mut t = Text::default();
         t.push(text, 0);
         let c = complete(&t, &around);

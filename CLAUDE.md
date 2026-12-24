@@ -37,7 +37,7 @@ Slab.toml + src/main.slab + modules --project.rs--> parsed modules --syntax--> -
 | lex + parse (first error only) | `src/syntax/`, `src/diag.rs` | `docs/lang/syntax.md` |
 | keep the code of the Minecraft version being built (`#[minecraft(..)]`) | `src/versions.rs` | `docs/lang/versions.md` |
 | name resolution, types, flow checks -> HIR | `src/sema/` | `docs/lang/semantics.md`, `modules.md` |
-| every id exists in the version being built (data: `src/gamedata/ids.txt`, written by `tools/gamedata.py`) | `src/ids.rs`, `src/gamedata.rs` | `docs/lang/ids.md` |
+| every id exists in the version being built (data: `src/gamedata/ids.txt`, written by `tools/gamedata.py`; ids of mods: `slab mods`) | `src/ids.rs`, `src/gamedata.rs`, `src/mods.rs` | `docs/lang/ids.md` |
 | commands: `/give ..`, the text of `run_command`, parsed `Command`s (after a change run `tools/check_commands.py`, which compares with real servers) | `src/commands.rs`, `src/command_text.rs`, `src/flow.rs` | `docs/lang/commands.md` |
 | HIR -> IR (break/continue, loops, structs, builtins, modules -> flat names) | `src/codegen.rs` | `docs/lang/codegen.md` |
 | IR -> typed commands (scoreboard/storage runtime model, recursion stack, scope cleanup, `_uninstall`) | `src/ir.rs`, `src/lower.rs` | `docs/lang/ir.md`, `docs/lang/memory.md` |

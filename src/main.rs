@@ -13,6 +13,7 @@ const USAGE: &str = "usage:
   slab check [PATH]             parse and type-check a project, reporting errors and warnings
   slab fmt [PATH...] [options]  format source files in place (a project, a directory or files)
   slab test [PATH] [options]    run the project's #[test] functions on a real Minecraft server
+  slab mods PATH... [options]   read the ids of your mods from their jars (PATH: the mods folder)
   slab parse <file.slab>        parse one file and print its syntax tree
   slab --version                print the version
 
@@ -51,6 +52,9 @@ build options (they override Slab.toml):
   --task-budget N        commands a `task fn` may use per tick (default 30000)
   --command-limit N      set the game's commands-per-tick limit to N when the pack loads (see docs)
 
+mods options:
+  --minecraft VERSION    the version the mods are for (default: the one in Slab.toml)
+
 version options, for build and test (Slab.toml lists the versions: minecraft = [\"26.3\", \"26.4\"]):
   --minecraft VERSION    this Minecraft version, listed or not (default: the newest one listed, else the newest there is)
   --all                  every version listed, one after the other";
@@ -78,6 +82,7 @@ fn main() -> ExitCode {
         },
         "fmt" => fmt(rest),
         "test" => test(rest),
+        "mods" => mods(rest),
         "parse" => match rest {
             [path] => parse_file(path),
             _ => usage_error("`slab parse` takes one file"),
@@ -92,6 +97,56 @@ fn main() -> ExitCode {
         }
         other => usage_error(&format!("unknown command `{other}`")),
     }
+}
+
+/// `slab mods PATH.. [--minecraft VERSION]`: writes the ids of mods next to `Slab.toml`.
+fn mods(args: &[String]) -> ExitCode {
+    let (mut paths, mut version) = (Vec::new(), None);
+    let mut args = args.iter();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--minecraft" => match args.next() {
+                Some(v) => version = Some(v.clone()),
+                None => return usage_error("`--minecraft` needs a version"),
+            },
+            flag if flag.starts_with('-') => return usage_error(&format!("unknown option `{flag}`")),
+            path => paths.push(std::path::PathBuf::from(path)),
+        }
+    }
+    if paths.is_empty() {
+        return usage_error("`slab mods` takes the folder with your mods, or some jars");
+    }
+    let fail = |message: String| {
+        eprintln!("error: {message}");
+        ExitCode::FAILURE
+    };
+    let Some(dir) = slab::manifest::find_dir(Path::new(".")) else { return fail("there is no Slab.toml here: run `slab mods` in the project".to_owned()) };
+    let target = match version {
+        Some(v) => slab::datapack::Target::parse(&v),
+        None => match slab::manifest::load(&dir).map(|m| m.minecraft).as_deref() {
+            Err(m) => Err(m.clone()),
+            Ok([]) => Ok(slab::datapack::Target::LATEST),
+            Ok([one]) => slab::datapack::Target::parse(one),
+            Ok([first, ..]) => Err(format!("the project is for several versions: say which one the mods are for, such as `--minecraft {first}`")),
+        },
+    };
+    let target = match target {
+        Ok(t) => t,
+        Err(m) => return fail(m),
+    };
+    let report = match slab::mods::read(&paths) {
+        Ok(r) => r,
+        Err(m) => return fail(m),
+    };
+    for (path, why) in &report.broken {
+        eprintln!("warning: cannot read {}: {why}", path.display());
+    }
+    let file = dir.join(slab::mods::file_name(target));
+    if let Err(e) = std::fs::write(&file, report.mods.to_text()) {
+        return fail(format!("cannot write {}: {e}", file.display()));
+    }
+    println!("wrote {}: {} from {}, for Minecraft {target}", file.display(), plural(report.mods.count(), "id"), plural(report.jars, "jar"));
+    ExitCode::SUCCESS
 }
 
 fn usage_error(msg: &str) -> ExitCode {

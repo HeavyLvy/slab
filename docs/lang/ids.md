@@ -44,7 +44,25 @@ The ids in [commands](commands.md) are checked as well.
 
 ## Mods and other data packs
 
-slab only knows Minecraft's own ids. For others, name the mods and packs in `Slab.toml`. Their ids are then allowed, but not checked:
+slab can read the ids of your mods from their jars. Run this in the project, with the `mods` folder of your instance or with some jars:
+
+```text
+$ slab mods path/to/instance/mods --minecraft 1.21.1
+wrote mods-1.21.1.txt: 210417 ids from 494 jars, for Minecraft 1.21.1
+```
+
+The ids go into a text file next to `Slab.toml`. Commit it: then the project can be checked anywhere, also without the mods. Each version of the project has its own file. Run it again when the mods change. The editor offers the ids as well.
+
+```text
+error: there is no item `create:cogwhel` in your mods
+  = hint: did you mean `create:cogwheel`? If not, `uses = ["create"]` in Slab.toml allows it
+```
+
+A jar has no list of what its code adds, so slab looks at its files: block states, item models, names in the language file, sounds, particles and data files. On a server with 83 mods from a large modpack, slab knew 40,516 of the 40,522 blocks, 99.4% of the 50,584 items, and all effects, enchantments, damage types, biomes and structures. Entity types (91%), sounds (98%), particles (81%) and attributes (42%) leave fewer traces, so there **an unknown id is a warning, not an error**. Some ids in the file are not real: mods bring files for other mods that are not installed.
+
+Block states and item components of mods are not checked, and neither are ids that a pack or script adds. Commands of mods have to be [named](../reference/slab-toml.md).
+
+For mods and packs without jars at hand, name them in `Slab.toml`. Their ids are then allowed, but not checked:
 
 ```toml
 [project]

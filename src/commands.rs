@@ -5,11 +5,14 @@
 //! wherever it was written (`flow.rs` follows it back). Text that is only known while the game runs
 //! goes through `command::parse` first, which asks the game.
 
+use std::sync::Arc;
+
 use crate::command_text::{self, Around, Hole, Problem, Text};
 use crate::datapack::Target;
 use crate::diag::{Diagnostic, Span};
 use crate::flow::{Assigned, Flow, Origin, Place};
 use crate::ids;
+use crate::mods::{Mods, Others};
 use crate::sema::hir::{Expr, ExprKind, FormatPart, Hir, MethodKind};
 use crate::sema::ty::Ty;
 use crate::syntax::ast::BinOp;
@@ -55,6 +58,14 @@ pub struct Outside {
     pub commands: Vec<String>,
     /// The namespace of the pack itself.
     pub namespace: String,
+    /// The ids of mods, from `mods-<version>.txt`.
+    pub mods: Vec<(Target, Arc<Mods>)>,
+}
+
+impl Outside {
+    pub fn others(&self) -> Others<'_> {
+        Others { uses: &self.uses, mods: &self.mods }
+    }
 }
 
 /// Checks every command that is written in the program, for one version.
@@ -76,7 +87,8 @@ pub fn check(hir: &Hir, target: Target, outside: &Outside) -> Vec<Diagnostic> {
     );
     let mut own = outside.uses.clone();
     own.push(outside.namespace.clone());
-    let around = Around { target, uses: &own, commands: &outside.commands };
+    let others = Others { uses: &own, mods: &outside.mods };
+    let around = Around { target, others, commands: &outside.commands };
     let file = |func: usize| hir.files.get(hir.fns[func].module).copied().unwrap_or(0);
     let mut out: Vec<Diagnostic> = Vec::new();
     let mut report = |func: usize, d: Diagnostic| {
@@ -85,11 +97,7 @@ pub fn check(hir: &Hir, target: Target, outside: &Outside) -> Vec<Diagnostic> {
             out.push(d);
         }
     };
-    let problem = |p: Problem| {
-        let mut d = Diagnostic::new(p.message, p.span);
-        d.hint = p.hint;
-        d
-    };
+    let problem = |p: Problem| ids::diagnostic(&p.message, p.hint, p.span);
     for call in calls {
         let origins = flow.trace(hir, call, Assigned::Follow);
         if !origins.iter().all(known) {
@@ -103,7 +111,8 @@ pub fn check(hir: &Hir, target: Target, outside: &Outside) -> Vec<Diagnostic> {
             if origin.open {
                 text.push_hole(Hole::Anything, 0, origin.expr.span);
             }
-            if let Some(p) = command_text::check(&text, &around).problem {
+            let verdict = command_text::check(&text, &around);
+            for p in verdict.problem.into_iter().chain(verdict.doubts) {
                 report(origin.func, problem(p));
             }
         }
@@ -125,14 +134,14 @@ pub fn check(hir: &Hir, target: Target, outside: &Outside) -> Vec<Diagnostic> {
             }
         }
         let verdict = command_text::check(&text, &around);
-        if let Some(p) = verdict.problem {
+        for p in verdict.problem.into_iter().chain(verdict.doubts) {
             report(at.func, problem(p));
         }
         // `$(item)` where an item goes: follow it back, as for slab's own functions
         for name in verdict.names {
             for origin in flow.trace(hir, Place { expr: &args[name.hole], ..at }, Assigned::Stop) {
                 let ExprKind::Str(id) = &origin.expr.kind else { continue };
-                if let Err((message, hint)) = ids::check_name(&name.registry, &name.noun, id, target, &own) {
+                if let Err((message, hint)) = ids::check_name(&name.registry, &name.noun, id, target, others) {
                     report(origin.func, problem(Problem { span: origin.expr.span, message, hint }));
                 }
             }
@@ -199,7 +208,7 @@ mod tests {
         let src = format!("import game::*;\nfn spawn(kind: str) {{ /summon $(kind) ~ ~ ~; }}\nfn f(n: int, s: str, boss: Entity, cmd: Command) {{ {body} }}");
         let program = crate::syntax::parse(&src).unwrap_or_else(|e| panic!("{}: {src}", e.message));
         let hir = crate::sema::check(&program).unwrap_or_else(|r| panic!("{body}: {:?}", r.errors)).hir;
-        let outside = Outside { uses: vec!["create".into()], commands: vec!["somemod".into()], namespace: "t".into() };
+        let outside = Outside { uses: vec!["create".into()], commands: vec!["somemod".into()], namespace: "t".into(), mods: Vec::new() };
         check(&hir, Target::LATEST, &outside).into_iter().map(|d| (d.message, src[d.span.start as usize..d.span.end as usize].to_owned())).collect()
     }
 

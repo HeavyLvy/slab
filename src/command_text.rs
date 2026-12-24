@@ -15,6 +15,7 @@ use crate::datapack::Target;
 use crate::diag::Span;
 use crate::gamedata::{self, Argument, Node};
 use crate::ids;
+use crate::mods::Others;
 
 /// What a value in a command can be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,8 +72,8 @@ impl Text {
 /// What there is to know besides the text.
 pub struct Around<'a> {
     pub target: Target,
-    /// Namespaces whose ids are not checked: `uses` of `Slab.toml` and the pack's own.
-    pub uses: &'a [String],
+    /// Ids of mods and other packs.
+    pub others: Others<'a>,
     /// Commands of mods, by their first word: `commands` of `Slab.toml`.
     pub commands: &'a [String],
 }
@@ -95,13 +96,18 @@ pub struct Name {
 #[derive(Debug, Default)]
 pub struct Verdict {
     pub problem: Option<Problem>,
+    /// Ids that are not in the files of a mod, which may have them anyway.
+    pub doubts: Vec<Problem>,
     pub names: Vec<Name>,
 }
 
 /// Reads a command, without a `/` in front.
 pub fn check(text: &Text, around: &Around) -> Verdict {
-    let mut r = Reader { units: &text.units, pos: 0, around, names: Vec::new() };
-    let Err(fail) = r.command() else { return Verdict { problem: None, names: r.names } };
+    let mut r = Reader { units: &text.units, pos: 0, around, names: Vec::new(), doubts: Vec::new() };
+    let Err(fail) = r.command() else {
+        let doubts = r.doubts.into_iter().map(|(at, to, message, hint)| Problem { span: text.units[at].span.to(text.units[to.max(at + 1) - 1].span), message, hint }).collect();
+        return Verdict { problem: None, doubts, names: r.names };
+    };
     // what comes after text that can be anything is not certain
     let unsure = text.units.iter().take(fail.to.max(fail.at + 1)).any(|u| matches!(u.hole, Some((Hole::Anything, _))));
     if unsure {
@@ -112,7 +118,7 @@ pub fn check(text: &Text, around: &Around) -> Verdict {
     let end = text.units[..fail.to.min(text.units.len())].last().filter(|_| fail.to > fail.at).map_or(first, |u| u.span);
     // the end of the text has no character of its own: point to the last one
     let span = if fail.at >= text.units.len() { last } else { first.to(end) };
-    Verdict { problem: Some(Problem { span, message: fail.message, hint: fail.hint }), names: Vec::new() }
+    Verdict { problem: Some(Problem { span, message: fail.message, hint: fail.hint }), ..Verdict::default() }
 }
 
 /// Why reading stopped, and where: the units `at..to`.
@@ -133,6 +139,8 @@ struct Reader<'a> {
     pos: usize,
     around: &'a Around<'a>,
     names: Vec<Name>,
+    /// Where, the message and the hint of [`Verdict::doubts`].
+    doubts: Vec<(usize, usize, String, Option<String>)>,
 }
 
 /// A piece of the text. `text` has [`HOLE`] for each hole in it.
@@ -306,10 +314,11 @@ impl Reader<'_> {
         for n in nodes.iter().filter(here) {
             let Some(argument) = &n.argument else { continue };
             self.pos = start;
-            let names = self.names.len();
+            let (names, doubts) = (self.names.len(), self.doubts.len());
             let read = self.argument(argument, n.name).and_then(|()| if self.at_break() { self.after(n) } else { self.fail(self.pos, format!("unexpected text after the {}", describe(argument))) });
             let Err(fail) = read else { return Ok(()) };
             self.names.truncate(names);
+            self.doubts.truncate(doubts);
             // the way that got furthest is most likely the one that was meant
             let far = |f: &Fail| (f.to, !f.extra, f.at);
             if best.as_ref().is_none_or(|b| far(&fail) > far(b)) {
@@ -455,7 +464,7 @@ impl Reader<'_> {
             },
             "objective_criteria" => {
                 let p = self.word();
-                match ids::check_criteria(&p.text, self.around.target, self.around.uses) {
+                match ids::check_criteria(&p.text, self.around.target, self.around.others) {
                     Err((message, hint)) if !p.has_hole() => self.fail_hint(p.at, message, hint),
                     _ => Ok(()),
                 }
@@ -625,8 +634,12 @@ impl Reader<'_> {
         if p.text.is_empty() {
             return self.fail(p.at, format!("expected {} {noun}, found `{}`", article(noun), self.word_at(p.at)));
         }
-        match ids::check_name(registry, noun, &p.text, self.around.target, self.around.uses) {
+        match ids::check_name(registry, noun, &p.text, self.around.target, self.around.others) {
             Ok(()) => Ok(()),
+            Err((message, hint)) if message.starts_with(ids::DOUBT) => {
+                self.doubts.push((p.at, self.pos, message, hint));
+                Ok(())
+            }
             Err((message, hint)) => Err(Fail { at: p.at, to: self.pos, message, hint, extra: false }),
         }
     }
@@ -1381,7 +1394,7 @@ mod tests {
     use super::*;
 
     fn verdict(version: &str, text: &str) -> Option<(String, String)> {
-        let around = Around { target: Target::parse(version).unwrap(), uses: &["create".to_owned()], commands: &["somemod".to_owned()] };
+        let around = Around { target: Target::parse(version).unwrap(), others: Others { uses: &["create".to_owned()], mods: &[] }, commands: &["somemod".to_owned()] };
         let mut t = Text::default();
         t.push(text, 0);
         let p = check(&t, &around).problem?;
@@ -1466,7 +1479,7 @@ mod tests {
 
     #[test]
     fn holes_fit_where_their_type_does() {
-        let around = Around { target: Target::LATEST, uses: &[], commands: &[] };
+        let around = Around { target: Target::LATEST, others: Others::default(), commands: &[] };
         let run = |parts: &[(&str, Option<Hole>)]| {
             let mut t = Text::default();
             for (i, (text, hole)) in parts.iter().enumerate() {

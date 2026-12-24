@@ -110,7 +110,7 @@ pub fn items(state: &ProjectState, text: &str, offset: usize) -> Option<Vec<Item
 }
 
 fn items_for(place: Place, target: Target, outside: &Outside, text: &str, offset: usize) -> Vec<Item> {
-    let around = Around { target, uses: &outside.uses, commands: &outside.commands };
+    let around = Around { target, others: outside.others(), commands: &outside.commands };
     let command = |t: &Text| {
         let c = complete(t, &around);
         (c.replace, c.items)

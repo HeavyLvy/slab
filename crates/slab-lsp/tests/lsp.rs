@@ -708,3 +708,14 @@ fn commands_and_ids_are_completed() {
     has("/kill @e[ty", "type");
     assert!(!at("summon(\"cre").contains(&"fn".to_owned()));
 }
+
+#[test]
+fn ids_of_mods_are_completed() {
+    let main = "fn boot() {\n    /give @a cogw\n}\n";
+    let d = Dir::new("mods", &[("Slab.toml", "[project]\nname = \"t\"\nminecraft = \"1.21.1\"\n"), ("mods-1.21.1.txt", "item create cogwheel shaft\n"), ("src/main.slab", main)]);
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("src/main.slab"));
+    ws.open(&uri, main, 1);
+    let items = completion::completions(&ws, &uri, main.find("cogw").unwrap() + 4).unwrap();
+    assert_eq!(items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["create:cogwheel"]);
+}

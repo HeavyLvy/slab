@@ -12,6 +12,7 @@ use crate::diag::{Diagnostic, Severity, SourceMap};
 use crate::lint;
 use crate::lower;
 use crate::manifest::{self, Manifest};
+use crate::mods;
 use crate::project::{self, LoadError};
 use crate::sema;
 use crate::versions;
@@ -154,8 +155,11 @@ impl Loaded {
         let mut lints = lint_warnings(&self.project, &lint_rules(&self.project_dir, self.manifest.as_ref()));
         let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
             Ok(mut checked) => {
-                let mut missing = ids::check(&checked.hir, target, self.manifest.as_ref().map_or(&[], |m| &m.uses));
-                missing.extend(commands::check(&checked.hir, target, &outside(&self.project_dir, self.manifest.as_ref())));
+                let outside = outside(&self.project_dir, self.manifest.as_ref());
+                let mut missing = ids::check(&checked.hir, target, outside.others());
+                missing.extend(commands::check(&checked.hir, target, &outside));
+                let (mut doubts, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(|d| d.severity == Severity::Warning);
+                checked.warnings.append(&mut doubts);
                 if selected.errors.is_empty() && missing.is_empty() {
                     checked.warnings.append(&mut lints);
                     return Ok(checked);
@@ -199,6 +203,7 @@ fn outside(project_dir: &Path, manifest: Option<&Manifest>) -> commands::Outside
         uses: manifest.map(|m| m.uses.clone()).unwrap_or_default(),
         commands: manifest.map(|m| m.commands.clone()).unwrap_or_default(),
         namespace: manifest.map_or_else(|| default_namespace(project_dir), Manifest::namespace),
+        mods: mods::load(project_dir),
     }
 }
 
