@@ -2,6 +2,8 @@
 
 Status: **steps 1 and 2 are done** (slab-lua went from 97 calls to 54, and runs 4 to 14% faster). The other steps are not started.
 
+Since then slab has [`/command`](commands.md), and slab-lua writes 51 of its 54 commands that way: 3 `run_command` calls are left. But 49 of those `/commands` still name slab's own storage (`lua:globals state__x.s`), and renaming a variable still breaks them. Those are what this plan counts now: they go away with decimals, maps and strings with quotes.
+
 slab-lua (https://github.com/HeavyLvy/slab-lua) is the largest slab program so far, and it calls `run_command` 97 times. Most of those calls do ordinary things (remove the last item of a list, cut a string, add two decimals) by reaching into slab's own storage by name, such as `lua:globals state__stk[-1]`. The compiler cannot check them, and renaming a variable breaks them silently.
 
 ## Goal
