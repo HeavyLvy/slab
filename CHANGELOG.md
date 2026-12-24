@@ -10,9 +10,9 @@ Commands are checked, one project can be for several Minecraft versions, and 1.2
 
 ### Upgrading from 0.2
 
-Most projects build as they are. These are the changes that can stop one, and `slab check` shows where:
+Many projects build as they are. These are the changes that can stop one; `slab check` shows the errors with their lines. Only the first and the last change what a pack does without an error.
 
-- **The default is now Minecraft 26.4.** A project whose `Slab.toml` names no version was built for 26.3. Add `minecraft = "26.3"` to `[project]` to stay there, or `minecraft = ["26.3", "26.4"]` for both.
+- **The default is now Minecraft 26.4.** `slab new` writes the version into `Slab.toml`, and such a project stays where it is. One that names no version was built for 26.3 and is now built for 26.4: add `minecraft = "26.3"` to `[project]` to stay there, or `minecraft = ["26.3", "26.4"]` for both.
 - **No two names alike.** A variable can no longer have the name of another visible variable (shadowing), nor of a function, constant or other item of its file. The same goes for selectors, macros and their parameters. Rename one of them.
 - **`command` is a module of `game`**, so with `import game::*;` a variable of that name has to be renamed.
 - **Mistakes in ids and commands are errors now.** They used to fail in the game, often without a message.
@@ -53,6 +53,7 @@ Most projects build as they are. These are the changes that can stop one, and `s
 ### Fixed
 
 - `run_command` on an `execute` that ran for nobody, or on a function that returns nothing, could say `Ok`, with the result of an earlier command. It is `Err(())` now.
+- On Windows, slab showed paths as `\\?\C:\pack` and gave them to Java like that. They are plain now, and `slab test` is tried on Windows for every change.
 
 ## [0.2.0] - 2026-11-03
 
