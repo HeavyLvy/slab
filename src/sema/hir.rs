@@ -98,6 +98,18 @@ pub enum EntryKind {
     Every(u32),
 }
 
+/// What a function asks of the optimizer (`docs/lang/codegen.md`, "Inlining").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Inline {
+    /// No attribute: the compiler decides.
+    #[default]
+    Auto,
+    /// `#[inline]`
+    Always,
+    /// `#[inline(never)]`
+    Never,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LocalInfo {
     pub name: String,
@@ -115,6 +127,10 @@ pub struct FnDef {
     pub locals: Vec<LocalInfo>,
     pub body: Block,
     pub entry: Option<EntryKind>,
+    /// `#[inline]` or `#[inline(never)]`.
+    pub inline: Inline,
+    /// Declared `pub`: other modules, and players with `/function`, may call it.
+    pub public: bool,
     pub span: Span,
     /// Declared in the embedded standard library: only generated when something calls it.
     pub std: bool,
@@ -385,6 +401,53 @@ impl Block {
     /// have their own).
     pub fn breaks(&self) -> bool {
         self.stmts.iter().any(Stmt::breaks)
+    }
+
+    /// For the body of a function: whether it can be left before its end, by a `return` that is
+    /// not its last statement or an `unwrap`/`expect` that fails (outside a context block, which
+    /// cannot be left). Such a function is not inlined (docs/lang/codegen.md, "Inlining").
+    pub fn returns_early(&self) -> bool {
+        leaves(&self.stmts, true)
+    }
+}
+
+/// Whether `stmts` can leave the function; `at_end`: they are the last ones of its body.
+fn leaves(stmts: &[Stmt], at_end: bool) -> bool {
+    stmts.iter().enumerate().any(|(i, s)| stmt_leaves(s, at_end && i + 1 == stmts.len()))
+}
+
+fn stmt_leaves(s: &Stmt, last: bool) -> bool {
+    match s {
+        Stmt::Return(e) => !last || e.as_ref().is_some_and(expr_leaves),
+        Stmt::Block(b) => leaves(&b.stmts, last),
+        Stmt::Let { init, .. } => expr_leaves(init),
+        Stmt::Assign { target, value, .. } => expr_leaves(target) || expr_leaves(value),
+        Stmt::If { cond, then, els } => expr_leaves(cond) || leaves(&then.stmts, false) || leaves(&els.stmts, false),
+        Stmt::While { cond, body } => expr_leaves(cond) || leaves(&body.stmts, false),
+        Stmt::Loop { body } => leaves(&body.stmts, false),
+        Stmt::ForRange { start, end, body, .. } => expr_leaves(start) || expr_leaves(end) || leaves(&body.stmts, false),
+        Stmt::ForList { list, body, .. } => expr_leaves(list) || leaves(&body.stmts, false),
+        Stmt::Context { clauses, .. } => clauses.iter().any(|c| match c {
+            CtxClause::As(e) | CtxClause::At(e) | CtxClause::RotatedAs(e) => expr_leaves(e),
+            CtxClause::Positioned(es) | CtxClause::Facing(es) => es.iter().any(expr_leaves),
+            CtxClause::Rotated(es) => es.iter().any(expr_leaves),
+            CtxClause::In(..) | CtxClause::Align(_) | CtxClause::Anchored(_) => false,
+        }),
+        Stmt::Start { args, .. } => args.iter().any(expr_leaves),
+        Stmt::Expr(e) => expr_leaves(e),
+        Stmt::Break | Stmt::Continue => false,
+    }
+}
+
+fn expr_leaves(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Method { kind: MethodKind::Intrinsic(id), .. } if matches!(*id, "option.unwrap" | "result.unwrap" | "option.expect" | "result.expect") => true,
+        ExprKind::Match { scrut, arms } => expr_leaves(scrut) || arms.iter().any(|a| a.guard.as_ref().is_some_and(expr_leaves) || leaves(&a.body.stmts, false) || a.value.as_ref().is_some_and(expr_leaves)),
+        _ => {
+            let mut found = false;
+            e.for_each_child(&mut |c| found = found || expr_leaves(c));
+            found
+        }
     }
 }
 

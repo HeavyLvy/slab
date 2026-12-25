@@ -1,12 +1,14 @@
 # Plan: faster packs (inlining, `slab bench`, profile-guided optimization)
 
-Status: **not started.**
+Status: **step 1 done.**
 
 Each step is its own pull request, tested on a real server of every version.
 
 Packs should get faster without their author doing anything (inlining), authors should be able to measure real use (`slab bench`), and the slowest paths should be optimized with what the game really ran (profile-guided optimization, PGO). **Nothing here may change what a program does, only how fast it runs**: tests also run on the optimized build.
 
 ## Step 1: inlining and optimization levels
+
+Done: [Inlining](codegen.md#inlining). The limit is 8 commands; a function the game can run by name is an entry point or a `pub` function without parameters.
 
 A call to a small function costs about as much as several commands, and its arguments travel through storage. So the compiler copies a function's commands into the caller instead of calling it when:
 

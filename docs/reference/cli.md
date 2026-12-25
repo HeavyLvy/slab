@@ -32,6 +32,7 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 | `--pack-id ID` | the pack id for that (default: `file/<namespace>`) |
 | `--task-budget N` | commands a `task fn` may use per tick (default 30000) |
 | `--command-limit N` | set the game's commands-per-tick limit to N when the pack loads |
+| `--optimize LEVEL` | `normal` (the default) copies small functions into their callers ([inlining](../lang/codegen.md#inlining)); `none` leaves every call a call. Default: `optimize` under `[build]` in `Slab.toml` |
 
 Anything given on the command line wins over `Slab.toml`.
 
@@ -77,6 +78,7 @@ Builds the project **with its `#[test]` functions**, starts a real Minecraft ser
 | `--list` | list the tests without running them (no Java or server needed) |
 | `--timeout SECS` | seconds one test may take (default 60, or `timeout` under `[test]`) |
 | `--seed N` | the world seed (default 0, or `seed` under `[test]`): the same seed gives the same run |
+| `--optimize LEVEL` | build the tests with this level, as for `slab build` |
 | `--strict-commands` | every test fails when a command whose result it ignores fails (or `strict-commands = true` under `[test]`); `#[test(lenient)]` opts one out |
 | `--realtime` | let game time pass by itself; by default it stands still and is advanced by slab, see [Testing](../guide/testing.md#the-same-run-every-time) |
 | `--hold` | after the tests, keep the server running for you, with a console |

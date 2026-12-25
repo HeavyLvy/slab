@@ -29,6 +29,7 @@ Minecraft limits one tick to 65,536 commands, which is why a loop can run about 
 Arguments are written into the callee's own score holders before the call, the result comes back in `#ret`.
 
 ```slab show=double,boot
+#[inline(never)]
 fn double(x: int) -> int { return x * 2; }
 
 #[load]
@@ -45,11 +46,38 @@ return 1
 
 # function demo:boot
 scoreboard players set #g.boot__cut demo 1
-function demo:boot__run
+scoreboard players set #double.v_x demo 21
+function demo:double
+scoreboard players operation #boot.v_y demo = #ret demo
+tellraw @a {score:{name:"#boot.v_y",objective:"demo"}}
 scoreboard players set #g.boot__cut demo 0
 ```
 
 `print` with a number shows the score with a `tellraw` text component, so the number is read at the moment the message is sent.
+
+### Inlining
+
+A small function, or one called from one place, is copied into its caller ([inlining](codegen.md#inlining)). Here `add` is copied twice. Its parameters are replaced by the arguments, so `add(1, 2)` is the number 3, and `add` is not in the pack.
+
+```slab show=boot
+fn add(a: int, b: int) -> int { return a + b; }
+
+#[load]
+fn boot() {
+    let x = add(1, 2);
+    let y = add(x, 3);
+    print(y);
+}
+```
+```mcfunction
+# function demo:boot
+scoreboard players set #g.boot__cut demo 1
+scoreboard players set #boot.v_x demo 3
+scoreboard players operation #boot.v_y demo = #boot.v_x demo
+scoreboard players add #boot.v_y demo 3
+tellraw @a {score:{name:"#boot.v_y",objective:"demo"}}
+scoreboard players set #g.boot__cut demo 0
+```
 
 ### Recursion
 
@@ -126,8 +154,7 @@ scoreboard players operation #ret demo = #g.v_both demo
 return 1
 
 # function demo:g/b0
-function demo:ready
-scoreboard players operation #g.v_both demo = #ret demo
+scoreboard players set #g.v_both demo 1
 ```
 
 Without calls:
@@ -558,7 +585,9 @@ A method is an ordinary function named after its type (`Point::sum` is `point__s
 struct Point { x: int, y: int }
 
 impl Point {
+    #[inline(never)]
     fn new(x: int, y: int) -> Point { return Point { x: x, y: y }; }
+    #[inline(never)]
     fn sum(self) -> int { return self.x + self.y; }
 }
 
@@ -959,6 +988,7 @@ return 1
 Every file is part of one pack. A function `double` in module `util` is the function `util__double`, a global gets the same prefix, and an objective declared outside `main.slab` is prefixed too.
 
 ```slab file=util.slab
+#[inline(never)]
 pub fn double(x: int) -> int { return x * 2; }
 ```
 ```slab show=boot,util__double
@@ -972,7 +1002,10 @@ fn boot() {
 ```mcfunction
 # function demo:boot
 scoreboard players set #g.boot__cut demo 1
-function demo:boot__run
+scoreboard players set #util__double.v_x demo 4
+function demo:util__double
+scoreboard players operation #boot.t_0 demo = #ret demo
+tellraw @a {score:{name:"#boot.t_0",objective:"demo"}}
 scoreboard players set #g.boot__cut demo 0
 
 # function demo:util__double
@@ -1035,12 +1068,12 @@ function demo:boot
 
 # function demo:boot
 scoreboard players set #g.boot__cut demo 1
-function demo:boot__run
+scoreboard players set #g.ticks demo 100
 scoreboard players set #g.boot__cut demo 0
 
 # function demo:counter
 scoreboard players set #g.counter__cut demo 1
-function demo:counter__run
+scoreboard players add #g.ticks demo 1
 scoreboard players set #g.counter__cut demo 0
 ```
 
@@ -1057,7 +1090,7 @@ fn heartbeat() {
 ```mcfunction
 # function demo:heartbeat
 scoreboard players set #g.heartbeat__cut demo 1
-function demo:heartbeat__run
+scoreboard players add #g.beats demo 1
 scoreboard players set #g.heartbeat__cut demo 0
 
 # function demo:heartbeat__every_tick
@@ -1066,7 +1099,9 @@ execute if score #g.heartbeat__every demo matches 20.. run function demo:heartbe
 
 # function demo:heartbeat__every_tick/b0
 scoreboard players set #g.heartbeat__every demo 0
-function demo:heartbeat
+scoreboard players set #g.heartbeat__cut demo 1
+scoreboard players add #g.beats demo 1
+scoreboard players set #g.heartbeat__cut demo 0
 ```
 
 ## Cleanup

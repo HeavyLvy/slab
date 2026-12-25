@@ -15,6 +15,7 @@ abort-on-unwrap = false
 pack-id = "file/my_game"
 task-budget = 30000
 command-limit = 1000000
+optimize = "normal"
 
 [lint]
 naming = "warn"                  # or "off"
@@ -47,6 +48,7 @@ strict-commands = false
 | `pack-id` | The pack that command disables. Default `file/<namespace>`. |
 | `task-budget` | Commands a [`task fn`](../lang/tasks.md) may use per tick before it waits for the next. 100 or more; default 30000. |
 | `command-limit` | Raise the game's `max_command_sequence_length` (65,536 by default) to this when the pack loads; `_uninstall` puts the old value back. See [Tasks](../lang/tasks.md) and [Projects and modules](../lang/modules.md). It is a rule of the whole world. |
+| `optimize` | `"normal"` (the default) copies small functions and functions called from one place into their callers ([inlining](../lang/codegen.md#inlining)). `"none"` leaves every call a call, which is easier to read in the generated pack. `--optimize` wins over it. |
 
 ## `[test]`
 

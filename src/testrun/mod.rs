@@ -60,6 +60,8 @@ pub struct Options {
     pub serve: bool,
     /// The port of the server (`--port`; with `--hold`/`--serve` the default is 25565 when free).
     pub port: Option<u16>,
+    /// The optimization level of the pack (`--optimize`; default: `Slab.toml`, else normal).
+    pub optimize: Option<crate::optimize::Level>,
 }
 
 /// The result of one test.
@@ -142,7 +144,7 @@ fn analyse(lines: &[String], name: &str) -> (Vec<String>, Vec<String>, bool) {
 
 /// Builds the project's tests and runs them. `Ok(true)` when every test passed.
 pub fn run(opts: &Options) -> Result<bool, String> {
-    let compiled = compile::compile(&opts.path, &BuildOptions { tests: true, minecraft: opts.minecraft.clone(), strict_commands: opts.strict_commands.then_some(true), ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
+    let compiled = compile::compile(&opts.path, &BuildOptions { tests: true, minecraft: opts.minecraft.clone(), strict_commands: opts.strict_commands.then_some(true), optimize: opts.optimize, ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
     for w in &compiled.warnings {
         eprintln!("{}", compiled.sources.render(w));
     }

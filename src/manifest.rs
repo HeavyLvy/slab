@@ -15,6 +15,7 @@
 //! pack-id = "file/my_pack"    # the pack that command disables
 //! task-budget = 30000         # commands a `task fn` may use per tick before it waits for the next
 //! command-limit = 1000000     # raise the game's limit of commands per tick (see docs/lang/codegen.md)
+//! optimize = "normal"         # or "none": copy small functions into their callers (inlining)
 //!
 //! [lint]
 //! naming = "warn"             # "warn" (default) or "off": warn about names that break the conventions
@@ -55,6 +56,8 @@ pub struct Manifest {
     pub pack_id: Option<String>,
     pub command_limit: Option<i32>,
     pub task_budget: Option<i32>,
+    /// `[build] optimize`: how much the compiler optimizes.
+    pub optimize: Option<crate::optimize::Level>,
     /// `[lint] naming`: warn about names that break the conventions (default on).
     pub naming: Option<bool>,
     /// Warn about a `run_command` that names the pack's own storage (`[lint] own-storage`).
@@ -182,6 +185,10 @@ impl Manifest {
                     want(value.clone(), "true or false")?;
                     let Value::Bool(b) = value else { unreachable!() };
                     m.abort_on_unwrap = Some(b);
+                }
+                ("build", "optimize") => {
+                    let Value::Str(level) = value else { return Err(at(format!("`optimize` must be \"none\" or \"normal\", not {}", value.kind()))) };
+                    m.optimize = Some(crate::optimize::Level::parse(&level).map_err(|e| at(format!("`optimize`: {e}")))?);
                 }
                 ("test", "accept-eula") => {
                     want(value.clone(), "true or false")?;

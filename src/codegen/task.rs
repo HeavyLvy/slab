@@ -420,7 +420,7 @@ impl Gen<'_> {
         start_body.push(ir::Stmt::Assign { target: ir::VarRef::Global(state.clone()), value: ir::Expr::Int(0) });
         start_body.push(ir::Stmt::Assign { target: ir::VarRef::Global(running.clone()), value: ir::Expr::Int(1) });
         start_body.push(ir::Stmt::Command(Command::Schedule(Schedule::Function { function: FunctionRef::Id(step.clone()), ticks: 1, mode: None })));
-        out.push(ir::Function { name: name.clone(), params, ret: None, body: start_body, entry: None });
+        out.push(ir::Function { name: name.clone(), params, ret: None, body: start_body, entry: None, inline: ir::Inline::Never, keep: true });
 
         self.task = Some(TaskCtx { state: state.clone(), running: running.clone(), budget: budget.clone(), step, blocks: vec![first_block], cur: 0, dead: false, loops: Vec::new(), test_name: self.hir.fns[idx].test.then(|| self.fn_names[idx].clone()) });
         self.tstmts(&f.body.stmts);
@@ -462,6 +462,6 @@ impl Gen<'_> {
             })) },
             ir::Stmt::While { cond: ir::Expr::Bool(true), body: trip },
         ];
-        self.guarded(&f.name, step_name, Vec::new(), body, None, out);
+        self.guarded(&f.name, step_name, Vec::new(), body, None, ir::Inline::Never, out);
     }
 }
