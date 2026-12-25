@@ -37,7 +37,7 @@ check() {
 # the console of --serve: slab's own commands and the game's, the server stopped by !quit. It quits
 # only when the test it started has ended, which takes a few ticks.
 serve() {
-    local log=target/verify/$1/serve.console
+    local log=target/verify/$1/serve.console port=$2
     : >"$log"
     {
         printf '!tests\n!run guards_are_summoned\ntime query gametime\n'
@@ -46,16 +46,20 @@ serve() {
             sleep 1
         done
         printf '!quit\n'
-    } | "$slab" test examples/projects/tested --accept-eula --serve --port 25777 --minecraft "$@" 2>&1 | tee "$log"
+    } | "$slab" test examples/projects/tested --accept-eula --serve --port "$port" --minecraft "$1" "${@:3}" 2>&1 | tee "$log"
     grep -q "^  guards_are_summoned_and_tagged" "$log" && grep -q "end guards_are_summoned_and_tagged" "$log" && grep -Eq "The (game )?time is" "$log"
 }
 
-for entry in $versions; do
+# Each version runs on its own servers (verify_pack.py takes a free port, serve one per version),
+# all versions at once: the time of the slowest, not of all of them.
+mkdir -p target/verify
+ex=${CARGO_TARGET_DIR:-target}/debug/examples
+i=0 pids=()
+for entry in $versions; do (
     v=${entry%%:*} release=${entry##*:} out=target/verify/${entry%%:*}
-    echo "=== Minecraft $v (server $release)"
     mkdir -p "$out"
-    cargo run -q --example zoo -- "$out/zoo" "$v" >/dev/null
-    cargo run -q --example programs -- "$out/programs" "$v" >/dev/null
+    "$ex/zoo" "$out/zoo" "$v" >/dev/null
+    "$ex/programs" "$out/programs" "$v" >/dev/null
     "$slab" build examples/projects/e2e --minecraft "$v" -o "$out/e2e/e2e" >/dev/null
     "$slab" build examples/projects/limit --minecraft "$v" -o "$out/limit/limit" >/dev/null
     verify=(python3 tools/verify_pack.py --release "$release" "$@")
@@ -65,6 +69,16 @@ for entry in $versions; do
     check limit "$out/limit.log" "${verify[@]}" "$out/limit/limit" --checks examples/projects/limit/checks.json
     # `slab test`: the #[test] functions of a project
     check tests "$out/tests.log" "$slab" test examples/projects/tested --accept-eula --minecraft "$v" "$@"
-    check serve "$out/serve.log" serve "$v" "$@"
+    check serve "$out/serve.log" serve "$v" $((25777 + i)) "$@"
+    exit $status
+) >"target/verify/${entry%%:*}.txt" 2>&1 &
+    pids+=($!) i=$((i + 1))
+done
+i=0
+for entry in $versions; do
+    echo "=== Minecraft ${entry%%:*} (server ${entry##*:})"
+    wait "${pids[$i]}" || status=1
+    cat "target/verify/${entry%%:*}.txt"
+    i=$((i + 1))
 done
 exit $status
