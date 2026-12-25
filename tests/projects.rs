@@ -309,6 +309,107 @@ fn a_project_for_several_versions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A project with a `[build]` command and `include-pack`. The command is slab itself, building another
+/// project into a pack, so it runs on every system without a shell.
+#[test]
+fn the_build_command_makes_a_pack_that_is_merged_into_ours() {
+    let dir = scratch("buildcmd");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("sub/src")).unwrap();
+    fs::write(dir.join("src/main.slab"), "import game::*;\n#[load]\nfn boot() { say(\"main\"); }\n").unwrap();
+    fs::write(dir.join("sub/Slab.toml"), "[project]\nname = \"sub\"\n").unwrap();
+    let sub = |text: &str| fs::write(dir.join("sub/src/main.slab"), format!("import game::*;\n#[load]\nfn hello() {{ say(\"{text}\"); }}\n")).unwrap();
+    sub("sub");
+    // a path in TOML text: Windows has `\` in it
+    let exe = env!("CARGO_BIN_EXE_slab").replace('\\', "\\\\");
+    let manifest = |build: &str| fs::write(dir.join("Slab.toml"), format!("[project]\nname = \"main\"\n\n[build]\n{}\n", build.replace("SLAB", &exe))).unwrap();
+    manifest("command = [\"SLAB\", \"build\", \"sub\", \"-o\", \"build/sub\", \"--zip\"]\ninputs = [\"sub\"]\ninclude-pack = [\"build/sub\"]");
+    let path = dir.to_str().unwrap();
+    let build = |more: &[&str]| {
+        let o = slab(&[&["build", path][..], more].concat());
+        (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    let ran = |out: &str| out.contains("running the build command: ");
+    let out_file = |p: &str| fs::read_to_string(dir.join("build/main").join(p)).unwrap_or_default();
+
+    // `slab check` never runs it
+    assert!(slab(&["check", path]).status.success());
+    assert!(!dir.join("build/sub").exists(), "slab check ran the build command");
+
+    let (code, out, err) = build(&[]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(ran(&out) && out.contains(" from build/sub -> "), "{out}");
+    // the files of the other pack, our pack.mcmeta, and one load tag with ours first
+    assert!(out_file("data/sub/function/hello.mcfunction").contains("say sub"));
+    assert!(out_file("pack.mcmeta").contains("main (compiled by slab)"));
+    let load = out_file("data/minecraft/tags/function/load.json");
+    let (ours, theirs) = (load.find("\"main:").unwrap(), load.find("\"sub:").unwrap());
+    assert!(ours < theirs, "{load}");
+    assert!(dir.join("build/build-command.stamp").is_file());
+
+    // nothing it reads changed, so it does not run again; an input changed, so it does
+    let (_, out, _) = build(&[]);
+    assert!(!ran(&out), "{out}");
+    sub("sub again");
+    let (code, out, _) = build(&[]);
+    assert!(code == Some(0) && ran(&out), "{out}");
+    assert!(out_file("data/sub/function/hello.mcfunction").contains("say sub again"));
+    // the pack it makes is gone, so it runs again
+    fs::remove_dir_all(dir.join("build/sub")).unwrap();
+    assert!(ran(&build(&[]).1));
+
+    // `--no-build-command` does not run it, and a pack that is missing then is an error that says why
+    fs::remove_dir_all(dir.join("build/sub")).unwrap();
+    let (code, out, err) = build(&["--no-build-command"]);
+    assert_eq!(code, Some(1));
+    assert!(!ran(&out) && err.contains("cannot find `build/sub` of `include-pack`") && err.contains("--no-build-command"), "{out}{err}");
+    assert!(!dir.join("build/sub").exists());
+
+    // a zip, and a pack that has a file of ours
+    fs::create_dir_all(dir.join("extra/data/main/function")).unwrap();
+    fs::write(dir.join("extra/pack.mcmeta"), "{\"pack\": {\"description\": \"x\", \"pack_format\": 48}}").unwrap();
+    fs::write(dir.join("extra/data/main/function/boot.mcfunction"), "say mine").unwrap();
+    manifest("command = [\"SLAB\", \"build\", \"sub\", \"-o\", \"build/sub\", \"--zip\"]\ninclude-pack = [\"build/sub.zip\", \"extra\"]");
+    let (code, out, err) = build(&["--zip"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(err.contains("`data/main/function/boot.mcfunction` is in the pack slab built (function main:boot) and in `extra`"), "{err}");
+    manifest("command = [\"SLAB\", \"build\", \"sub\", \"-o\", \"build/sub\", \"--zip\"]\ninclude-pack = [\"build/sub.zip\"]");
+    let (code, out, err) = build(&["--zip"]);
+    assert_eq!(code, Some(0), "{err}");
+    // without `inputs` it runs on every build
+    assert!(ran(&out) && out.contains(" from build/sub.zip -> "), "{out}");
+    assert!(out_file("data/sub/function/hello.mcfunction").contains("say sub again"));
+    assert!(fs::metadata(dir.join("build/main.zip")).unwrap().len() > 0);
+    assert!(!dir.join("build/build-command.stamp").exists(), "a stamp without `inputs`");
+
+    // a command that fails stops the build, and its output is shown
+    manifest("command = [\"SLAB\", \"build\", \"nowhere\"]\ninclude-pack = [\"build/sub.zip\"]");
+    let (code, out, err) = build(&[]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("error: cannot read nowhere") && err.contains("build nowhere` failed (exit code 1); its output is above"), "{out}{err}");
+    manifest("command = [\"tools/missing.sh\"]");
+    let (code, _, err) = build(&[]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("cannot run the build command `tools/missing.sh`") && err.contains("a program with a `/` starts at the project folder"), "{err}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// What the command gets to know, and that it runs for each version of a project for several.
+#[cfg(unix)]
+#[test]
+fn the_build_command_gets_the_version_and_the_paths() {
+    let dir = scratch("buildenv");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("src/main.slab"), "fn main() {}\n").unwrap();
+    fs::write(dir.join("Slab.toml"), "[project]\nname = \"e\"\nminecraft = [\"26.3\", \"26.4\"]\n\n[build]\ncommand = [\"sh\", \"-c\", \"echo $SLAB_MINECRAFT $SLAB_PROJECT $SLAB_OUT $(pwd) >> seen.txt\"]\n").unwrap();
+    let o = slab(&["build", dir.to_str().unwrap(), "--all"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let d = slab::project::resolve(&dir);
+    let want: String = ["26.3", "26.4"].iter().map(|v| format!("{v} {0} {0}/build/{v} {0}\n", d.display())).collect();
+    assert_eq!(fs::read_to_string(dir.join("seen.txt")).unwrap(), want);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// The script that tries slab's packs on real servers has its own list of versions.
 #[test]
 fn verify_all_runs_every_version() {

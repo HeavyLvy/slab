@@ -33,8 +33,11 @@ slab build [PATH] [-o DIR] [--zip] [--watch] [options]
 | `--task-budget N` | commands a `task fn` may use per tick (default 30000) |
 | `--command-limit N` | set the game's commands-per-tick limit to N when the pack loads |
 | `--optimize LEVEL` | `normal` (the default) copies small functions into their callers ([inlining](../lang/codegen.md#inlining)); `none` leaves every call a call. Default: `optimize` under `[build]` in `Slab.toml` |
+| `--no-build-command` | do not run the `command` of `[build]`; the packs of `include-pack` still go into the pack |
 
 Anything given on the command line wins over `Slab.toml`.
+
+When `Slab.toml` has a `command` under `[build]`, `slab build` runs it first, and puts the packs of `include-pack` into the pack it writes: see [Packs made by other programs](../guide/build-commands.md).
 
 Warnings are printed but do not fail the build. They include names that break the [naming conventions](style.md) (turn that off with `[lint] naming = "off"` in `Slab.toml`). They include a `run_command` that reaches into the pack's own storage (`[lint] own-storage = "off"`). They include an entry point that is estimated to run far more than the game's 65,536 commands per tick; see [Tasks](../lang/tasks.md).
 
@@ -65,7 +68,7 @@ Reads the [ids of your mods](../lang/ids.md#mods-and-other-data-packs) from thei
 
 ```text
 slab test [PATH] [--minecraft VERSION | --all] [--filter TEXT] [--list] [--timeout SECS] [--seed N] [--strict-commands] [--realtime] [--hold | --serve] [--port N]
-               [--java PATH] [--jar PATH] [--accept-eula] [-v]
+               [--java PATH] [--jar PATH] [--accept-eula] [--no-build-command] [-v]
 ```
 
 Builds the project **with its `#[test]` functions**, starts a real Minecraft server in `build/test-server/` (`build/<version>/test-server/` in a project for several versions), runs each test in a reset world and reports which passed. Needs Java 25 or newer, and downloads the server jar from Mojang once, which means accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA) (`--accept-eula`, `SLAB_ACCEPT_EULA=1`, or `accept-eula = true` under `[test]` in `Slab.toml`). Exit code 1 when a test fails. The [Testing guide](../guide/testing.md) explains how tests are written and what a test starts in.
@@ -84,6 +87,7 @@ Builds the project **with its `#[test]` functions**, starts a real Minecraft ser
 | `--hold` | after the tests, keep the server running for you, with a console |
 | `--serve` | start the server with your pack and no tests, for you to join and use |
 | `--port N` | the server port (with `--hold`/`--serve`, 25565 when it is free) |
+| `--no-build-command` | do not run the `command` of `[build]` in `Slab.toml` (which `slab test` runs, like `slab build`) |
 | `--java PATH` | the Java to run the server with (default: `$JAVA`, `$JAVA_HOME`, then `java` on `PATH`) |
 | `--jar PATH` | use this server jar instead of the downloaded one (or `$SLAB_SERVER_JAR`) |
 | `--accept-eula` | you accept the Minecraft EULA |
@@ -95,7 +99,7 @@ Builds the project **with its `#[test]` functions**, starts a real Minecraft ser
 
 ```text
 slab bench [PATH] [FILTER] [--runs N] [--warmup N] [--minecraft VERSION | --all] [--list] [--timeout SECS] [--seed N]
-                [--java PATH] [--jar PATH] [--accept-eula] [-v]
+                [--optimize LEVEL] [--no-build-command] [--java PATH] [--jar PATH] [--accept-eula] [-v]
 ```
 
 Builds the project with its `#[scenario]` functions and measures each on a real Minecraft server, as `slab test` runs tests. See [Measuring real use](../guide/bench.md).
@@ -109,7 +113,8 @@ Builds the project with its `#[scenario]` functions and measures each on a real 
 | `--all` | measure on every version `Slab.toml` lists, one server after the other |
 | `--list` | list the scenarios without running them |
 | `--timeout SECS` | seconds of game time one run may take (default 600) |
-| `--seed N`, `--java PATH`, `--jar PATH`, `--accept-eula` | as for `slab test` |
+| `--optimize LEVEL` | build the pack with this optimization level (`none` or `normal`), to measure what it gains |
+| `--seed N`, `--java PATH`, `--jar PATH`, `--accept-eula`, `--no-build-command` | as for `slab test` |
 | `-v` | show every run, and the server's log of a failed one |
 
 The results are saved in `build/bench/<version>/results.json`, and the next run shows the change.

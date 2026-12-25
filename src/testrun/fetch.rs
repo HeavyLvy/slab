@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::datapack::Target;
+use crate::datapack::{Json, Target};
 
 const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 pub const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
@@ -128,150 +128,6 @@ pub fn sha1_hex(data: &[u8]) -> String {
     h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
-/// Just enough JSON to read Mojang's version manifests.
-#[derive(Debug, PartialEq)]
-pub enum Json {
-    Null,
-    Bool(bool),
-    Num(f64),
-    Str(String),
-    Arr(Vec<Json>),
-    Obj(Vec<(String, Json)>),
-}
-
-impl Json {
-    pub fn parse(text: &str) -> Result<Json, String> {
-        let mut p = JsonParser { s: text.as_bytes(), i: 0 };
-        let v = p.value()?;
-        p.ws();
-        if p.i == p.s.len() { Ok(v) } else { Err(format!("unexpected text after the JSON value at byte {}", p.i)) }
-    }
-
-    pub fn get(&self, key: &str) -> Option<&Json> {
-        match self {
-            Json::Obj(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-
-    pub fn items(&self) -> Option<&[Json]> {
-        if let Json::Arr(a) = self { Some(a) } else { None }
-    }
-
-    pub fn text(&self) -> Option<&str> {
-        if let Json::Str(s) = self { Some(s) } else { None }
-    }
-
-    pub fn num(&self) -> Option<f64> {
-        if let Json::Num(n) = self { Some(*n) } else { None }
-    }
-}
-
-struct JsonParser<'a> {
-    s: &'a [u8],
-    i: usize,
-}
-
-impl JsonParser<'_> {
-    fn ws(&mut self) {
-        while self.s.get(self.i).is_some_and(u8::is_ascii_whitespace) {
-            self.i += 1;
-        }
-    }
-
-    fn eat(&mut self, lit: &str) -> bool {
-        if self.s[self.i..].starts_with(lit.as_bytes()) {
-            self.i += lit.len();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn value(&mut self) -> Result<Json, String> {
-        self.ws();
-        match self.s.get(self.i) {
-            Some(b'{') => {
-                self.i += 1;
-                let mut fields = Vec::new();
-                loop {
-                    self.ws();
-                    if self.eat("}") {
-                        return Ok(Json::Obj(fields));
-                    }
-                    if !fields.is_empty() && !self.eat(",") {
-                        return Err(format!("expected `,` at byte {}", self.i));
-                    }
-                    self.ws();
-                    let key = self.string()?;
-                    self.ws();
-                    if !self.eat(":") {
-                        return Err(format!("expected `:` at byte {}", self.i));
-                    }
-                    fields.push((key, self.value()?));
-                }
-            }
-            Some(b'[') => {
-                self.i += 1;
-                let mut items = Vec::new();
-                loop {
-                    self.ws();
-                    if self.eat("]") {
-                        return Ok(Json::Arr(items));
-                    }
-                    if !items.is_empty() && !self.eat(",") {
-                        return Err(format!("expected `,` at byte {}", self.i));
-                    }
-                    items.push(self.value()?);
-                }
-            }
-            Some(b'"') => Ok(Json::Str(self.string()?)),
-            Some(_) if self.eat("true") => Ok(Json::Bool(true)),
-            Some(_) if self.eat("false") => Ok(Json::Bool(false)),
-            Some(_) if self.eat("null") => Ok(Json::Null),
-            Some(c) if c.is_ascii_digit() || *c == b'-' => {
-                let start = self.i;
-                while self.s.get(self.i).is_some_and(|c| c.is_ascii_digit() || b"+-.eE".contains(c)) {
-                    self.i += 1;
-                }
-                std::str::from_utf8(&self.s[start..self.i]).ok().and_then(|t| t.parse().ok()).map(Json::Num).ok_or_else(|| format!("bad number at byte {start}"))
-            }
-            _ => Err(format!("unexpected character at byte {}", self.i)),
-        }
-    }
-
-    fn string(&mut self) -> Result<String, String> {
-        if !self.eat("\"") {
-            return Err(format!("expected a string at byte {}", self.i));
-        }
-        let mut out = Vec::new();
-        loop {
-            let Some(&c) = self.s.get(self.i) else { return Err("unterminated string".to_owned()) };
-            self.i += 1;
-            match c {
-                b'"' => return String::from_utf8(out).map_err(|e| e.to_string()),
-                b'\\' => {
-                    let Some(&e) = self.s.get(self.i) else { return Err("unterminated string".to_owned()) };
-                    self.i += 1;
-                    match e {
-                        b'n' => out.push(b'\n'),
-                        b't' => out.push(b'\t'),
-                        b'r' => out.push(b'\r'),
-                        b'u' => {
-                            let hex = std::str::from_utf8(self.s.get(self.i..self.i + 4).ok_or("bad \\u escape")?).map_err(|e| e.to_string())?;
-                            let ch = u32::from_str_radix(hex, 16).ok().and_then(char::from_u32).unwrap_or('\u{fffd}');
-                            self.i += 4;
-                            out.extend(ch.to_string().bytes());
-                        }
-                        other => out.push(other),
-                    }
-                }
-                other => out.push(other),
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,18 +137,6 @@ mod tests {
         assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(sha1_hex(&[b'a'; 1000]), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
-    }
-
-    #[test]
-    fn json_is_read() {
-        let j = Json::parse(r#"{"versions": [{"id": "26.3", "url": "https://x/aA", "n": -1.5e1}, {"id": "1"}], "ok": true, "none": null}"#).unwrap();
-        let v = j.get("versions").and_then(Json::items).unwrap();
-        assert_eq!(v[0].get("id").and_then(Json::text), Some("26.3"));
-        assert_eq!(v[0].get("url").and_then(Json::text), Some("https://x/aA"));
-        assert_eq!(v[0].get("n"), Some(&Json::Num(-15.0)));
-        assert_eq!(j.get("ok"), Some(&Json::Bool(true)));
-        assert!(Json::parse("{\"a\": }").is_err());
-        assert!(Json::parse("[1] 2").is_err());
     }
 
     #[test]

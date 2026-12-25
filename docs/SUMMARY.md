@@ -10,6 +10,7 @@
 - [Talking to Minecraft](guide/minecraft.md)
 - [Selectors and macros of your own](guide/reuse.md)
 - [Files in the pack](guide/files.md)
+- [Packs made by other programs](guide/build-commands.md)
 - [Testing in a real server](guide/testing.md)
 - [Measuring real use](guide/bench.md)
 - [Going deeper]()

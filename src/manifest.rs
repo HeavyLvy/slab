@@ -13,6 +13,9 @@
 //! [build]
 //! abort-on-unwrap = false     # a failed unwrap() also runs `datapack disable`
 //! pack-id = "file/my_pack"    # the pack that command disables
+//! command = ["tools/make.sh"] # a program run before the build, without a shell (`build_command.rs`)
+//! inputs = ["images"]         # run it again only when a file under these changed
+//! include-pack = ["build/x.zip"] # data packs (folders or zips) whose files go into this one
 //! task-budget = 30000         # commands a `task fn` may use per tick before it waits for the next
 //! command-limit = 1000000     # raise the game's limit of commands per tick (see docs/lang/codegen.md)
 //! optimize = "normal"         # or "none": copy small functions into their callers (inlining)
@@ -54,6 +57,12 @@ pub struct Manifest {
     pub commands: Vec<String>,
     pub abort_on_unwrap: Option<bool>,
     pub pack_id: Option<String>,
+    /// `[build] command`: a program and its arguments, run in the project folder before the build.
+    pub build_command: Option<Vec<String>>,
+    /// `[build] inputs`: run the command again only when a file under these changed (default: every build).
+    pub build_inputs: Option<Vec<String>>,
+    /// `[build] include-pack`: data packs, folders or zips, whose files are merged into the pack.
+    pub include_pack: Vec<String>,
     pub command_limit: Option<i32>,
     pub task_budget: Option<i32>,
     /// `[build] optimize`: how much the compiler optimizes.
@@ -166,6 +175,20 @@ impl Manifest {
                     }
                     m.commands = names;
                 }
+                ("build", "command") => {
+                    let Value::List(argv) = value else { return Err(at(format!("`command` must be a list such as [\"tools/make.sh\", \"out.zip\"], not {}: it runs without a shell, so each argument is a text of its own", value.kind()))) };
+                    if argv.first().is_none_or(|p| p.trim().is_empty()) {
+                        return Err(at("`command` needs a program: [\"tools/make.sh\"]".into()));
+                    }
+                    m.build_command = Some(argv);
+                }
+                ("build", "inputs") | ("build", "include-pack") => {
+                    let Value::List(paths) = value else { return Err(at(format!("`{key}` must be a list of paths, such as [\"images\"], not {}", value.kind()))) };
+                    for p in &paths {
+                        project_path(p).map_err(|why| at(format!("`{key}` names `{p}`, {why}")))?;
+                    }
+                    if key == "inputs" { m.build_inputs = Some(paths) } else { m.include_pack = paths }
+                }
                 ("build", "command-limit") => {
                     let Value::Int(n) = value else { return Err(at(format!("`command-limit` must be a number, not {}", value.kind()))) };
                     // the game's own range for the rule is 0 and up; 0 would stop everything
@@ -233,6 +256,9 @@ impl Manifest {
                 (t, k) => return Err(at(format!("unknown key `{k}` in `[{t}]`"))),
             }
         }
+        if m.build_inputs.is_some() && m.build_command.is_none() {
+            return Err(format!("{FILE}: `inputs` says when to run the `command` of `[build]`, and there is none"));
+        }
         m.name = name.ok_or_else(|| format!("{FILE}: `[project]` needs a `name`"))?;
         if m.name.trim().is_empty() {
             return Err(format!("{FILE}: `name` is empty"));
@@ -248,6 +274,20 @@ impl Manifest {
             None => sanitize(&self.name),
         }
     }
+}
+
+/// A path of `[build]`: in the project folder, where it starts, and written with `/`.
+fn project_path(p: &str) -> Result<(), String> {
+    if p.is_empty() {
+        return Err("an empty path".into());
+    }
+    if p.contains('\\') {
+        return Err(format!("write `{}`: `/` works on every system", p.replace('\\', "/")));
+    }
+    if !Path::new(p).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        return Err("which is not in the project: the paths start at the project folder".into());
+    }
+    Ok(())
 }
 
 /// `My-Cool Game` -> `my_cool_game`.
@@ -399,5 +439,32 @@ mod tests {
         assert!(err("[lint]\nnaming = \"loud\"\n[project]\nname=\"a\"").contains("must be \"warn\" or \"off\""));
         assert!(err("[build]\ncommand-limit = 0\n[project]\nname=\"a\"").contains("between 1 and 2147483647"));
         assert!(err("[build]\ncommand-limit = \"big\"\n[project]\nname=\"a\"").contains("must be a number"));
+    }
+
+    #[test]
+    fn build_commands() {
+        let m = Manifest::parse("[project]\nname = \"a\"\n[build]\ncommand = [\"tools/make_fast.sh\", \"build/fast.zip\"]\ninputs = [\"images\", \"tools\"]\ninclude-pack = [\"build/fast.zip\", \"./packs/extra\"]\n").unwrap();
+        assert_eq!(m.build_command.as_deref(), Some(&["tools/make_fast.sh".to_owned(), "build/fast.zip".to_owned()][..]));
+        assert_eq!(m.build_inputs.as_deref(), Some(&["images".to_owned(), "tools".to_owned()][..]));
+        assert_eq!(m.include_pack, ["build/fast.zip", "./packs/extra"]);
+        let plain = Manifest::parse("[project]\nname = \"a\"\n").unwrap();
+        assert_eq!((plain.build_command, plain.build_inputs, plain.include_pack.len()), (None, None, 0));
+        // `inputs = []`: run once, then only when the command or a pack it makes changes
+        assert_eq!(Manifest::parse("[project]\nname = \"a\"\n[build]\ncommand = [\"x\"]\ninputs = []\n").unwrap().build_inputs, Some(Vec::new()));
+        let err = |build: &str| Manifest::parse(&format!("[project]\nname = \"a\"\n[build]\n{build}\n")).unwrap_err();
+        for (bad, why) in [
+            ("command = \"tools/make.sh x\"", "Slab.toml:4: `command` must be a list such as"),
+            ("command = []", "`command` needs a program"),
+            ("command = [\"\"]", "`command` needs a program"),
+            ("command = [\"x\"]\ninputs = \"images\"", "`inputs` must be a list of paths"),
+            ("command = [\"x\"]\ninputs = [\"../other\"]", "`inputs` names `../other`, which is not in the project"),
+            ("include-pack = [\"/tmp/x.zip\"]", "`include-pack` names `/tmp/x.zip`, which is not in the project"),
+            ("include-pack = [\"build\\\\x.zip\"]", "write `build/x.zip`"),
+            ("include-pack = [\"\"]", "an empty path"),
+            ("inputs = [\"images\"]", "`inputs` says when to run the `command` of `[build]`, and there is none"),
+        ] {
+            let e = err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
     }
 }

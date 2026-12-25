@@ -33,8 +33,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use super::fetch::Json;
 use super::*;
+use crate::datapack::Json;
 use crate::datapack::Json as Out;
 
 /// What `slab bench` was asked.
@@ -59,6 +59,10 @@ pub struct Options {
     pub seed: Option<i64>,
     /// Show every run, and the server's log of a failed one.
     pub verbose: bool,
+    /// The optimization level of the pack (`--optimize`; default: `Slab.toml`, else normal).
+    pub optimize: Option<crate::optimize::Level>,
+    /// Do not run the `[build]` command (`--no-build-command`).
+    pub no_build_command: bool,
 }
 
 /// Measured runs of each scenario, unless `--runs` says otherwise. With 10 the median of the
@@ -366,7 +370,8 @@ fn plural(n: usize, word: &str) -> String {
 
 /// Builds the project's scenarios, measures them and reports. `Ok(true)` when none failed.
 pub fn run(opts: &Options) -> Result<bool, String> {
-    let compiled = compile::compile(&opts.path, &BuildOptions { scenarios: true, minecraft: opts.minecraft.clone(), ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
+    let build = BuildOptions { scenarios: true, minecraft: opts.minecraft.clone(), optimize: opts.optimize, ..BuildOptions::default() };
+    let compiled = compile::build(&opts.path, &build, opts.no_build_command).map_err(|e| render_error(&e))?;
     for w in &compiled.warnings {
         eprintln!("{}", compiled.sources.render(w));
     }

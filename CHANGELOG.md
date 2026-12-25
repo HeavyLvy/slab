@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Projects
+
+- **Build commands**, like a `build.rs`: `command = ["tools/make.sh", "build/extra.zip"]` under `[build]` in `Slab.toml` runs a program in the project folder before `slab build` and `slab test` (never `slab check` or the editor). It gets `SLAB_MINECRAFT`, `SLAB_PROJECT` and `SLAB_OUT`. With `inputs = ["images"]` it runs again only when something there changed. `--no-build-command` skips it. See [Packs made by other programs](https://heavylvy.github.io/slab/guide/build-commands.html).
+- **`include-pack = ["build/extra.zip"]`** puts the files of other data packs, folders or zips, into the pack, so a world needs only one. Function tags such as `load.json` are joined; any other file that two of them have is an error that names both.
+- Zips with more than 65,535 files: `--zip` writes them, and slab reads them (also for `slab mods`). Before, it stopped with a panic, or read only the first 65,535 files of a jar.
+
 ### Language and library
 
 - **Inlining**: small functions and functions called from one place are copied into their callers, which saves the call and copying the arguments. `optimize = "none"` under `[build]`, or `--optimize none`, turns it off. `#[inline]` and `#[inline(never)]` decide for one function. Packs now leave out functions that nothing calls any more, apart from entry points and `pub` functions without parameters. See [Inlining](docs/lang/codegen.md#inlining).

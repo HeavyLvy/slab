@@ -37,9 +37,10 @@ test options (needs Java 25+; the server is downloaded once from Mojang):
   --serve                start the server with the pack and no tests, for you to join and use
   --port N               the server port (--hold/--serve use 25565 when it is free)
   --optimize LEVEL       build the pack with this optimization level (none or normal, as for build)
+  --no-build-command     do not run the command of [build] in Slab.toml
   -v, --verbose          show the server log of every test
 
-bench options (and --accept-eula, --java, --jar, --seed and -v of test):
+bench options (and --accept-eula, --java, --jar, --seed, --optimize, --no-build-command and -v of test):
   --runs N               measured runs of each scenario (default 10)
   --warmup N             runs of each scenario before those, not measured (default 5, at least 1)
   --timeout SECS         seconds of game time one run may take (default 600)
@@ -61,6 +62,7 @@ build options (they override Slab.toml):
   --task-budget N        commands a `task fn` may use per tick (default 30000)
   --command-limit N      set the game's commands-per-tick limit to N when the pack loads (see docs)
   --optimize LEVEL       none, or normal (the default): copy small functions into their callers
+  --no-build-command     do not run the command of [build] in Slab.toml (include-pack still is merged)
 
 mods options:
   --minecraft VERSION    the version the mods are for (default: the one in Slab.toml)
@@ -190,6 +192,7 @@ fn check(path: &Path) -> ExitCode {
     }
 }
 
+#[derive(Clone)]
 struct BuildArgs {
     path: PathBuf,
     out: Option<PathBuf>,
@@ -198,11 +201,13 @@ struct BuildArgs {
     watch: bool,
     /// Every version `Slab.toml` lists (`--all`).
     all: bool,
+    /// Do not run the `[build]` command (`--no-build-command`).
+    no_build_command: bool,
     opts: Options,
 }
 
 fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
-    let mut b = BuildArgs { path: PathBuf::from("."), out: None, zip: false, watch: false, all: false, opts: Options::default() };
+    let mut b = BuildArgs { path: PathBuf::from("."), out: None, zip: false, watch: false, all: false, no_build_command: false, opts: Options::default() };
     let mut path_set = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -212,6 +217,7 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
             "--zip" => b.zip = true,
             "--all" => b.all = true,
             "-w" | "--watch" => b.watch = true,
+            "--no-build-command" => b.no_build_command = true,
             "--namespace" => b.opts.namespace = Some(value(a)?),
             "--description" => b.opts.description = Some(value(a)?),
             "--abort-on-unwrap" => b.opts.abort_on_unwrap = true,
@@ -294,13 +300,16 @@ fn source_snapshot(path: &Path, includes: &[PathBuf]) -> Vec<(PathBuf, Option<st
 /// removed. Mistakes are shown and watching goes on; stop it with Ctrl+C.
 fn watch(b: &BuildArgs) -> ExitCode {
     let mut runs = 0;
+    // the build command runs before the files are noted, so that what it writes is no change
+    let after_command = BuildArgs { no_build_command: true, ..b.clone() };
     loop {
+        let started = std::time::Instant::now();
+        let commands = b.no_build_command || build_commands(b);
         // taken before the build, so a save during the build triggers the next one
         let includes = slab::project::included_files(&b.path);
         let snapshot = source_snapshot(&b.path, &includes);
         runs += 1;
-        let started = std::time::Instant::now();
-        let status = build_once(b);
+        let status = if commands { build_once(&after_command) } else { ExitCode::FAILURE };
         if status == ExitCode::SUCCESS {
             println!("[watch {runs}] done in {} ms; `/reload` in the game to load it", started.elapsed().as_millis());
         } else {
@@ -316,6 +325,19 @@ fn watch(b: &BuildArgs) -> ExitCode {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 break;
             }
+        }
+    }
+}
+
+/// Runs the `[build]` command for each version `b` builds, when it is due. False when one failed.
+fn build_commands(b: &BuildArgs) -> bool {
+    let versions = if b.all { compile::targets(&b.path).map(|ts| ts.iter().map(|t| Some(t.name.to_owned())).collect()) } else { Ok(vec![b.opts.minecraft.clone()]) };
+    let result = versions.and_then(|vs| vs.into_iter().try_for_each(|minecraft| compile::run_build_command(&b.path, &Options { minecraft, ..b.opts.clone() }).map(|_| ())));
+    match result {
+        Ok(()) => true,
+        Err(e) => {
+            eprint!("{}", e.render());
+            false
         }
     }
 }
@@ -346,7 +368,7 @@ fn build_once(b: &BuildArgs) -> ExitCode {
 
 /// Builds the pack for one version, into `out` or the project's build folder.
 fn build_version(b: &BuildArgs, opts: &Options, out: Option<PathBuf>) -> ExitCode {
-    let compiled = match compile::compile(&b.path, opts) {
+    let compiled = match compile::build(&b.path, opts, b.no_build_command) {
         Ok(c) => c,
         Err(e) => {
             eprint!("{}", e.render());
@@ -361,7 +383,8 @@ fn build_version(b: &BuildArgs, opts: &Options, out: Option<PathBuf>) -> ExitCod
         return ExitCode::from(1);
     }
     let functions = compiled.pack.functions().count();
-    println!("built `{}` for Minecraft {}: {} -> {}", compiled.namespace, compiled.target, plural(functions, "function"), out.display());
+    let included: Vec<String> = compiled.pack.included().iter().map(|p| format!(" + {} from {}", plural(p.len(), "file"), p.name)).collect();
+    println!("built `{}` for Minecraft {}: {}{} -> {}", compiled.namespace, compiled.target, plural(functions, "function"), included.concat(), out.display());
     if b.zip {
         let zip = PathBuf::from(format!("{}.zip", out.display()));
         if let Err(e) = compiled.pack.write_zip(&zip) {
@@ -404,6 +427,10 @@ fn test(args: &[String]) -> ExitCode {
             }
             "--realtime" => {
                 opts.realtime = true;
+                Ok(())
+            }
+            "--no-build-command" => {
+                opts.no_build_command = true;
                 Ok(())
             }
             "--hold" => {
@@ -501,10 +528,15 @@ fn bench(args: &[String]) -> ExitCode {
                 opts.list = true;
                 Ok(())
             }
+            "--no-build-command" => {
+                opts.no_build_command = true;
+                Ok(())
+            }
             "-v" | "--verbose" => {
                 opts.verbose = true;
                 Ok(())
             }
+            "--optimize" => value("a level").and_then(|v| optimize_level(&v)).map(|v| opts.optimize = Some(v)),
             "--minecraft" => value("a version").map(|v| opts.minecraft = Some(v)),
             "--runs" => value("a number").and_then(|v| count(v, 1)).map(|n| opts.runs = Some(n)),
             "--warmup" => value("a number").and_then(|v| count(v, 1)).map(|n| opts.warmup = Some(n)),
@@ -531,7 +563,6 @@ fn bench(args: &[String]) -> ExitCode {
     if all && opts.minecraft.is_some() {
         return usage_error(ALL_AND_ONE);
     }
-    // (a build command of the project, once there is one, runs here: before the scenarios are built)
     let run = |opts: &slab::testrun::bench::Options| {
         slab::testrun::bench::run(opts).unwrap_or_else(|message| {
             eprintln!("error: {}", message.trim_start_matches("error: "));

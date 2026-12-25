@@ -60,6 +60,10 @@ The change says `SLOWER` or `faster` only when the median moved by 5% or more an
 
 Results are saved in `build/bench/<version>/results.json`, the last measurement and the one before for each scenario.
 
+## Measuring an optimization
+
+`slab bench --optimize none` builds the pack without [inlining](../lang/codegen.md#inlining). Run it, then `slab bench` again: the last column shows what inlining gains for these scenarios.
+
 ## How it is measured
 
 * **Time stands still and moves in sprints**, as for tests: `tick sprint` runs the ticks back to back, as fast as the server can. A run takes as long as the work in its ticks, and a `wait` costs what an empty tick costs instead of 50 ms.
