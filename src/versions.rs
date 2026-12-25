@@ -99,15 +99,18 @@ pub fn select(modules: &[Module], target: Target) -> Selected {
         }
         out.programs.push(program);
     }
-    // a module that only the removed code imports is not part of this version
+    // a module that only the removed code imports is not part of this version (the `main.slab` of
+    // the project and of each dependency always are)
     let index: HashMap<&str, usize> = modules.iter().enumerate().map(|(i, m)| (m.name.as_str(), i)).collect();
-    let mut used: HashSet<usize> = HashSet::from([0]);
-    let mut queue = vec![0];
+    let mut queue: Vec<usize> = modules.iter().enumerate().filter(|(i, m)| *i == 0 || m.is_main).map(|(i, _)| i).collect();
+    let mut used: HashSet<usize> = queue.iter().copied().collect();
     while let Some(i) = queue.pop() {
         for item in out.programs.get(i).map_or(&[][..], |p| &p.items) {
             let ItemKind::Import(imp) = &item.kind else { continue };
             let path: Vec<&str> = imp.path.iter().map(|p| p.name.as_str()).collect();
-            if let Some(&to) = index.get(path.join("::").as_str())
+            // `import a::b::c;` may be the item `c` of the module `a::b`
+            let to = index.get(path.join("::").as_str()).or_else(|| index.get(path[..path.len().saturating_sub(1)].join("::").as_str()));
+            if let Some(&to) = to
                 && used.insert(to)
             {
                 queue.push(to);
@@ -125,7 +128,7 @@ pub fn select(modules: &[Module], target: Target) -> Selected {
 impl Selected {
     /// What the checker reads. `modules` are the ones given to [`select`].
     pub fn inputs<'a>(&'a self, modules: &'a [Module]) -> Vec<ModuleInput<'a>> {
-        modules.iter().zip(&self.programs).map(|(m, program)| ModuleInput { name: &m.name, file: m.file, program, std: m.std }).collect()
+        modules.iter().zip(&self.programs).map(|(m, program)| ModuleInput { name: &m.name, file: m.file, program, std: m.std, package: m.package }).collect()
     }
 
     /// Says why a name is missing, where it is one that this version does not have.

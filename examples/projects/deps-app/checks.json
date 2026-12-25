@@ -1,0 +1,59 @@
+[
+ {
+  "cmd": "scoreboard players get #g.lib__started deps_app",
+  "expect": "has 42 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #g.saw_started deps_app",
+  "expect": "has 42 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #lib deps_app.lib_score",
+  "expect": "has 7 [deps_app.lib_score]"
+ },
+ {
+  "cmd": "scoreboard players get #g.total deps_app",
+  "expect": "has 6 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #g.lib__total deps_app",
+  "expect": "has 110 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #g.counter__count deps_app",
+  "expect": "has 1 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #g.lib__counter__count deps_app",
+  "expect": "has 2 [deps_app]"
+ },
+ {
+  "cmd": "scoreboard players get #app deps_app.counter_points",
+  "expect": "has 3 [deps_app.counter_points]"
+ },
+ {
+  "cmd": "scoreboard players get #lib deps_app.lib__counter_points",
+  "expect": "has 4 [deps_app.lib__counter_points]"
+ },
+ {
+  "cmd": "scoreboard players get #lib deps_app.counter_points",
+  "absent": "has 4"
+ },
+ {
+  "cmd": "scoreboard players get #g.lib__ticks deps_app",
+  "matches": "has [1-9][0-9]* \\[deps_app\\]",
+  "wait": 1
+ },
+ {
+  "cmd": "function deps_app:lib__unused",
+  "expect": "Unknown function"
+ },
+ {
+  "cmd": "function deps_app:_uninstall",
+  "expect": ""
+ },
+ {
+  "cmd": "scoreboard objectives list",
+  "absent": "deps_app"
+ }
+]

@@ -62,6 +62,7 @@ for entry in $versions; do (
     "$ex/programs" "$out/programs" "$v" >/dev/null
     "$slab" build examples/projects/e2e --minecraft "$v" -o "$out/e2e/e2e" >/dev/null
     "$slab" build examples/projects/limit --minecraft "$v" -o "$out/limit/limit" >/dev/null
+    "$slab" build examples/projects/deps-app --minecraft "$v" -o "$out/deps/deps_app" >/dev/null
     verify=(python3 tools/verify_pack.py --release "$release" "$@")
     check zoo "$out/zoo.log" "${verify[@]}" "$out/zoo" --run zoo:all
     check programs "$out/programs.log" "${verify[@]}" "$out/programs" --run prog:run_all --checks "$out/programs.checks.json"
@@ -71,6 +72,9 @@ for entry in $versions; do (
     check tests "$out/tests.log" "$slab" test examples/projects/tested --accept-eula --minecraft "$v" "$@"
     # `slab bench`: the #[scenario] functions, measured (few runs: this checks that it works, not the times)
     check bench "$out/bench.log" "$slab" bench examples/projects/bench --accept-eula --minecraft "$v" --runs 2 --warmup 1 "$@"
+    # a project with a dependency compiled into it: the names in the pack, its tests
+    check deps "$out/deps.log" "${verify[@]}" "$out/deps/deps_app" --run deps_app:fill --checks examples/projects/deps-app/checks.json
+    check deptests "$out/deptests.log" "$slab" test examples/projects/deps-app --accept-eula --minecraft "$v" "$@"
     check serve "$out/serve.log" serve "$v" $((25777 + i)) "$@"
     exit $status
 ) >"target/verify/${entry%%:*}.txt" 2>&1 &

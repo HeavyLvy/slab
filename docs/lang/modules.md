@@ -42,6 +42,10 @@ Only this part of TOML is read (tables, `key = "text" | true | false | 123`, `#`
 
 A bare directory with a `main.slab` and no `Slab.toml` still builds (its modules sit next to it, and its name is the namespace), which is handy for a quick experiment; `slab init` upgrades it.
 
+## Dependencies
+
+`[dependencies]` in `Slab.toml` lists other slab projects (`lib = { path = "../deps-lib" }`) whose modules are part of the program ([guide](../guide/dependencies.md)). `src/project.rs` loads them: a dependency's modules are named after it (`lib` is its `main.slab`, `lib::counter` its `counter.slab`), and its own imports are rewritten to those full names (`import counter;` in it becomes `import lib::counter;`), so the checker and code generation see one program. Its `main.slab` is always part of it, so its entry points run. Its modules come after the project's, so the project's names stay as they are. A module of the project with a dependency's name, a cycle, and one folder reached under two names are errors.
+
 ## Importing
 
 ```slab
@@ -89,4 +93,4 @@ import game::tag::{add, has}; // items of a submodule
 
 ## What the pack looks like
 
-All modules end up in one namespace (the pack namespace, by default the project directory's name, or `--namespace`). Item names are flattened: `maps::arena::start` becomes the function `<ns>:maps__arena__start`; the root module's items have no prefix (`<ns>:boot`). Names are lowercased and collisions get a numeric suffix (`helper`, `helper_2`). Objectives declared in the root keep their exact name (`kills`); objectives from other modules are prefixed with the module (`maps_arena_points`).
+All modules end up in one namespace (the pack namespace, by default the project directory's name, or `--namespace`). Item names are flattened: `maps::arena::start` becomes the function `<ns>:maps__arena__start`; the root module's items have no prefix (`<ns>:boot`). Names are lowercased and collisions get a numeric suffix (`helper`, `helper_2`). Objectives declared in the root keep their exact name (`kills`); objectives from other modules are named `<ns>.<module>_<name>`, with the `::` of the module written `__` (`my_game.maps__arena_points`), so that two packs with a module of the same name do not share an objective. A dependency's names start with its name: `lib::counter::bump` is the function `<ns>:lib__counter__bump`.

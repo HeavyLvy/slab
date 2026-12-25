@@ -1,0 +1,10 @@
+[project]
+name = "deps-app"
+description = "A project with a dependency (examples/projects/deps-lib), checked on a real server"
+minecraft = ["1.21.1", "26.1", "26.2", "26.3", "26.4"]
+
+[dependencies]
+lib = { path = "../deps-lib" }
+
+[test]
+timeout = 30

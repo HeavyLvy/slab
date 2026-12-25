@@ -340,6 +340,18 @@ pub fn warnings(program: &Program, file: usize, rules: &Rules) -> Vec<Diagnostic
     lint.out
 }
 
+/// Errors for the commands of a module of a dependency that name the dependency's own storage
+/// (`lua:globals`): compiled into another pack, its variables are not there.
+pub fn dependency_storage(program: &Program, file: usize, namespace: &str) -> Vec<Diagnostic> {
+    let mut found = warnings(program, file, &Rules { naming: false, own_storage: Some(namespace.to_owned()) });
+    for d in &mut found {
+        d.severity = crate::diag::Severity::Error;
+        d.message = format!("this command names the storage `{namespace}:..` of the dependency, which does not exist in the pack it is compiled into");
+        d.hint = Some("a dependency's code and variables move into the namespace of the project that uses it, under other names: use the variable itself instead of a command".to_owned());
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

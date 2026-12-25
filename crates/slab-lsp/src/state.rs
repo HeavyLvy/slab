@@ -234,7 +234,7 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
         Ok((project, load_diags)) => {
             // problems of every version the project is for; the rest (hover, completion) reads the newest
             let (mut hir, mut errors, mut warnings) = (None, Vec::new(), Vec::new());
-            let outside = slab::compile::outside_for(&project.root);
+            let outside = slab::compile::outside_of(&project);
             for target in slab::compile::targets_for(&project.root) {
                 let selected = versions::select(&project.modules, target);
                 let mut t = sema::check_modules_tolerant(&selected.inputs(&project.modules));
@@ -251,6 +251,7 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
             }
             let (checked_errors, checked_warnings) = (versions::merge(errors), versions::merge(warnings));
             let naming = slab::compile::lint_warnings(&project, &slab::compile::lint_rules_for(&project.root));
+            let in_dependencies = slab::compile::dependency_errors(&project);
             let modules = project
                 .modules
                 .into_iter()
@@ -271,6 +272,7 @@ fn build_project(key: PathBuf, root_file: &Path, standalone: bool, docs: &HashMa
             let outside = |d: &Diagnostic| !damaged.iter().any(|&(file, from, to)| d.file == file && d.span.start >= from && d.span.start < to);
             let mut errors = load_diags;
             errors.extend(checked_errors.into_iter().filter(|d| outside(d)));
+            errors.extend(in_dependencies);
             errors.sort_by_key(|d| (d.file, d.span.start));
             let mut warnings: Vec<Diagnostic> = checked_warnings.into_iter().filter(|d| outside(d)).collect();
             warnings.extend(naming.into_iter().filter(|d| outside(d)));
@@ -320,6 +322,10 @@ fn damaged_regions(modules: &[ModuleInfo], syntax_and_load_errors: &[Diagnostic]
 fn publishes_for(state: &ProjectState, docs: &HashMap<String, Doc>, enc: Enc) -> Vec<Publish> {
     let mut out = Vec::new();
     for doc in docs.values() {
+        // a file of a dependency is also a project of its own, which reports on it
+        if !state.standalone && root_for(&doc.path).0 != state.key {
+            continue;
+        }
         let diagnostics = match state.file_of(&doc.path) {
             Some(file_idx) => {
                 let index = state.lines.get(file_idx);

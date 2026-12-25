@@ -1,0 +1,9 @@
+//! The library has a module of the same name, with the same items.
+
+pub global count: int = 0;
+pub objective points = "dummy";
+
+pub fn bump() -> int {
+    count += 1;
+    return count;
+}

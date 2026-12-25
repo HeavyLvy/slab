@@ -1,6 +1,6 @@
 # Plan: dependencies and build commands
 
-Status: **build commands done** (`[build] command`, `inputs`, `include-pack`; see [Packs made by other programs](../guide/build-commands.md)). Dependencies: not started.
+Status: **build commands done** (`[build] command`, `inputs`, `include-pack`; see [Packs made by other programs](../guide/build-commands.md)), and **dependencies step 1 done** (see [Using another slab project](../guide/dependencies.md)).
 
 Each step is its own pull request, tested on a real server of every version.
 
@@ -20,7 +20,7 @@ computers = { git = "https://github.com/someone/computers", tag = "v0.1.0", link
 
 Steps:
 
-1. `path` dependencies with static linking, and the namespace in objective names.
+1. `path` dependencies with static linking, and the namespace in objective names. Done: [Using another slab project](../guide/dependencies.md).
 2. `git` sources, `Slab.lock` and the shared download folder.
 3. Dynamic linking.
 4. A registry.
