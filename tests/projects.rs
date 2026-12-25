@@ -415,6 +415,49 @@ fn slab_test_lists_tests_and_asks_for_the_eula_before_downloading_a_server() {
     assert!(String::from_utf8_lossy(&none.stdout).contains("no tests found"));
 }
 
+/// `examples/projects/tested` has a scenario that fails when it runs, so `slab test` passing on a
+/// real server (`tools/verify_all.sh`) shows that it leaves scenarios alone.
+#[test]
+fn slab_test_leaves_scenarios_to_slab_bench() {
+    let run = |args: &[&str]| {
+        let o = slab(args);
+        assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).into_owned()
+    };
+    let tested = example("tested");
+    let tested = tested.to_str().unwrap();
+    let tests = run(&["test", tested, "--list"]);
+    assert!(tests.contains("guards_are_summoned_and_tagged") && !tests.contains("never_run_by_slab_test"), "{tests}");
+    let scenarios = run(&["bench", tested, "--list"]);
+    assert!(scenarios.contains("never_run_by_slab_test") && scenarios.contains("main.slab:") && !scenarios.contains("guards_are_summoned"), "{scenarios}");
+    // the second argument is a filter
+    let bench = example("bench");
+    let filtered = run(&["bench", bench.to_str().unwrap(), "zombies", "--list"]);
+    assert!(filtered.contains("a_crowd_of_zombies") && !filtered.contains("sort_sixty"), "{filtered}");
+    assert!(run(&["bench", example("hello").to_str().unwrap()]).contains("no scenarios found"));
+
+    // with an empty cache and no agreement, nothing is downloaded
+    let cache = scratch("bench-eula");
+    fs::create_dir_all(&cache).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_slab")).args(["bench", bench.to_str().unwrap()]).env("SLAB_CACHE_DIR", &cache).env_remove("SLAB_ACCEPT_EULA").env_remove("SLAB_SERVER_JAR").output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("Minecraft EULA") && err.contains("--accept-eula"), "{err}");
+    assert!(!cache.join("mc").exists());
+    let _ = fs::remove_dir_all(&cache);
+
+    let bad = |args: &[&str]| {
+        let o = slab(args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        String::from_utf8_lossy(&o.stderr).into_owned()
+    };
+    assert!(bad(&["bench", "--runs", "0"]).contains("--runs"));
+    assert!(bad(&["bench", "--warmup", "x"]).contains("--warmup"));
+    assert!(bad(&["bench", "a", "b", "c"]).contains("a path and a filter"));
+    assert!(bad(&["bench", "--all", "--minecraft", "26.4"]).contains("--all"));
+    assert!(bad(&["bench", "--hold"]).contains("unknown option"));
+}
+
 #[test]
 fn slab_test_checks_its_options() {
     let bad = |args: &[&str]| {

@@ -38,6 +38,8 @@ pub struct Options {
     pub task_budget: Option<i32>,
     /// Also build the `#[test]` functions (`slab test`).
     pub tests: bool,
+    /// Also build the `#[scenario]` functions (`slab bench`).
+    pub scenarios: bool,
     /// With `tests`: every test is strict about failed commands unless it says `lenient`
     /// (`slab test --strict-commands`; default: `[test] strict-commands` in `Slab.toml`).
     pub strict_commands: Option<bool>,
@@ -57,6 +59,9 @@ pub struct TestCase {
     pub strict_commands: bool,
     /// `#[test(max_commands(N))]`: the most commands one tick may run during the test.
     pub max_commands: Option<u32>,
+    /// A `#[scenario]` (built with `Options::scenarios`): measured by `slab bench`, never run by
+    /// `slab test`. Its end says how many ticks it took.
+    pub scenario: bool,
 }
 
 pub struct Compiled {
@@ -70,7 +75,8 @@ pub struct Compiled {
     pub build_dir: std::path::PathBuf,
     pub warnings: Vec<Diagnostic>,
     pub sources: SourceMap,
-    /// The `#[test]` functions, when built with `Options::tests`.
+    /// The `#[test]` functions, when built with `Options::tests`, and the `#[scenario]` functions,
+    /// when built with `Options::scenarios`.
     pub tests: Vec<TestCase>,
 }
 
@@ -243,10 +249,10 @@ pub fn check(entry: &Path) -> Result<Checked, CompileError> {
     let modules = loaded.project.modules.iter().filter(|m| !m.std).count();
     let (mut functions, mut errors, mut warnings) = (0, Vec::new(), Vec::new());
     for &target in &targets {
-        // some limits only show when the commands are made, so make them (tests too) and drop them
+        // some limits only show when the commands are made, so make them (tests and scenarios too) and drop them
         let result = loaded.check(target).and_then(|checked| {
             functions = checked.hir.fns.iter().filter(|f| !f.std).count();
-            generate(&loaded, checked, target, &Options { tests: true, ..Options::default() })
+            generate(&loaded, checked, target, &Options { tests: true, scenarios: true, ..Options::default() })
         });
         match result {
             Ok(c) => warnings.push((target, c.warnings)),
@@ -340,7 +346,7 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
 
     let command_limit = opts.command_limit.or(manifest.as_ref().and_then(|m| m.command_limit));
     let task_budget = opts.task_budget.or(manifest.as_ref().and_then(|m| m.task_budget)).unwrap_or(30_000);
-    let mut gen_opts = codegen::GenOptions { sources: &project.sources, abort_on_unwrap, pack_id, command_limit, task_budget, slice_costs: HashMap::new(), tests: opts.tests, strict_default: opts.strict_commands.or(manifest.as_ref().and_then(|m| m.test_strict)).unwrap_or(false) };
+    let mut gen_opts = codegen::GenOptions { sources: &project.sources, abort_on_unwrap, pack_id, command_limit, task_budget, slice_costs: HashMap::new(), tests: opts.tests, scenarios: opts.scenarios, strict_default: opts.strict_commands.or(manifest.as_ref().and_then(|m| m.test_strict)).unwrap_or(false) };
     let level = opts.optimize.or(manifest.as_ref().and_then(|m| m.optimize)).unwrap_or_default();
     let generate_and_lower = |gen_opts: &codegen::GenOptions| -> Result<(crate::ir::Program, DataPack, lower::LowerInfo), CompileError> {
         let mut program = codegen::generate(&checked.hir, &namespace, &description, gen_opts).map_err(|errors| CompileError::Source { sources: project.sources.clone(), errors, warnings: checked.warnings.clone() })?;
@@ -358,8 +364,8 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
         (program, pack, info) = generate_and_lower(&gen_opts)?;
     }
     pack.set_target(target);
-    if opts.tests {
-        // what `slab test` runs before each test: the pack as it is just after loading
+    if opts.tests || opts.scenarios {
+        // what `slab test` and `slab bench` run before each test: the pack as it is just after loading
         let id = |name: &str| ResourceLocation::new(&namespace, name).map_err(|e| CompileError::Backend(e.to_string()));
         let mut reset = crate::datapack::Function::new();
         reset.push(crate::datapack::Command::call(id("_uninstall")?));
@@ -385,7 +391,7 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
         .filter_map(|t| {
             let function = ResourceLocation::new(&namespace, &t.function).ok()?;
             let at = project.sources.files.get(t.origin.0).map_or_else(String::new, |f| format!("{}:{}", f.name, f.line_col(t.origin.1.start as usize).0));
-            Some(TestCase { name: t.name.clone(), function, at, strict_commands: t.strict_commands, max_commands: t.max_commands })
+            Some(TestCase { name: t.name.clone(), function, at, strict_commands: t.strict_commands, max_commands: t.max_commands, scenario: t.scenario })
         })
         .collect();
     let mut build_dir = project_dir.join("build");
@@ -823,6 +829,62 @@ fn boot() {
         assert!(err("#[test] #[load] fn t1() {}").contains("cannot also be an entry point"));
         assert!(err("#[test] fn t1() {} fn f() { t1(); }").contains("is a test"));
         assert!(err("#[test] fn t1() { wait(0); }").contains("from 1 to 1000000"));
+    }
+
+    fn build_scenarios(src: &str) -> Compiled {
+        let d = Dir::new("sc", &[("main.slab", &format!("{PRELUDE}import testing::*; {src}"))]);
+        match compile(&d.0, &Options { namespace: Some("t".into()), scenarios: true, ..Options::default() }) {
+            Ok(c) => c,
+            Err(e) => panic!("{}", e.render()),
+        }
+    }
+
+    #[test]
+    fn scenarios_are_only_built_for_slab_bench_and_say_how_many_ticks_they_took() {
+        let src = "#[scenario] fn busy() { let mut n = 0; wait(3); n += 1; assert_eq(n, 1, \"n\"); } #[scenario] fn quick() { let n = 1; if n == 1 { return; } } #[test] fn t1() {}";
+        let id = |name: &str| ResourceLocation::parse(name).unwrap();
+        let names = |c: &Compiled| c.tests.iter().map(|t| (t.name.clone(), t.scenario)).collect::<Vec<_>>();
+        // `slab build` has neither, `slab test` only the test, `slab bench` only the scenarios
+        let plain = build_main(&format!("import testing::*; {src}"));
+        assert!(plain.tests.is_empty() && plain.pack.function(&id("t:busy")).is_none());
+        let tests = build_tests(src);
+        assert_eq!(names(&tests), [("t1".to_owned(), false)]);
+        assert!(tests.pack.function(&id("t:busy")).is_none() && tests.pack.function(&id("t:quick__step")).is_none());
+        let c = build_scenarios(src);
+        assert_eq!(names(&c), [("busy".to_owned(), true), ("quick".to_owned(), true)]);
+        assert!(c.pack.function(&id("t:t1")).is_none() && c.pack.function(&id("t:_test_reset")).is_some());
+        // the first slice notes the game time, and the end says how many ticks went by, counting both
+        let all: String = c.pack.functions().map(|(_, f)| f.render()).collect::<Vec<_>>().join("\n");
+        assert!(all.contains("execute store success score #busy__step__run.v_bench_ok t store result score #busy__step__run.v_bench_start t run time query gametime\nscoreboard players set #busy__step__run.v_n t 0"), "{all}");
+        assert!(all.contains("$data modify storage t:vars busy__step__run.t_0 set value \"[slab-test] end busy after $(h0) ticks\""), "{all}");
+        assert!(all.contains("$data modify storage t:vars quick__step__run.t_0 set value \"[slab-test] end quick after $(h0) ticks\""), "a `return` ends it too: {all}");
+        assert!(all.contains("scoreboard players add #busy__step__run.v_bench_ticks t 1"), "{all}");
+        // nothing of it in tests, and no strict checks in scenarios (they would be measured)
+        assert!(!tests.pack.functions().any(|(_, f)| f.render().contains("gametime")));
+        let strict = Dir::new("ss", &[("main.slab", &format!("{PRELUDE}import testing::*; #[scenario] fn s() {{ kill(@s); }}"))]);
+        let c = compile(&strict.0, &Options { namespace: Some("t".into()), scenarios: true, strict_commands: Some(true), ..Options::default() }).unwrap_or_else(|e| panic!("{}", e.render()));
+        assert!(!c.pack.functions().any(|(_, f)| f.render().contains("a command failed")));
+    }
+
+    #[test]
+    fn scenarios_are_checked_like_tests() {
+        let err = |src: &str| {
+            let d = Dir::new("se", &[("main.slab", &format!("{PRELUDE}import testing::*; {src}"))]);
+            match compile(&d.0, &Options { namespace: Some("t".into()), scenarios: true, ..Options::default() }) {
+                Ok(_) => panic!("expected an error"),
+                Err(e) => e.render(),
+            }
+        };
+        assert!(err("#[scenario] fn s(x: int) {}").contains("scenario `s` takes no parameters"));
+        assert!(err("#[scenario] fn s() -> int { return 1; }").contains("scenario `s` returns nothing"));
+        assert!(err("#[scenario] #[tick] fn s() {}").contains("scenario `s` cannot also be an entry point"));
+        assert!(err("#[scenario] fn s() {} fn f() { s(); }").contains("is a scenario: `slab bench` starts it"));
+        assert!(err("#[scenario(fast)] fn s() {}").contains("#[scenario] takes no options"));
+        assert!(err("#[scenario] #[test] fn s() {}").contains("both a test and a scenario"));
+        assert!(err("#[scenario] fn s() { as @a { wait(5); } }").contains("cannot be inside a context block"));
+        // `slab check` builds scenarios too, so it finds what only shows when they are made
+        let d = Dir::new("sk", &[("main.slab", &format!("{PRELUDE}import testing::*; #[scenario] fn s() {{ wait(1); assert(true, \"fine\"); }}"))]);
+        assert!(check(&d.0).is_ok());
     }
 
     fn project_err(files: &[(&str, &str)]) -> String {

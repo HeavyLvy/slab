@@ -1,0 +1,4 @@
+[project]
+name = "bench"
+description = "Scenarios measured by `slab bench`"
+minecraft = ["1.21.1", "26.1", "26.2", "26.3", "26.4"]

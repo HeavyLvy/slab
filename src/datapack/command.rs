@@ -1165,10 +1165,16 @@ pub enum Command {
     RandomResetAll,
     /// `time set <marker>` for the marker of the clock: `noon`, `day`, `night`, `midnight`.
     TimeSetMarker(Word),
+    /// `time query gametime`: its result is the number of ticks the world has run (frozen ticks do
+    /// not count). The console reads `The game time is N tick(s)`, on 1.21.1 `The time is N`.
+    TimeQueryGametime,
     /// `weather clear`
     WeatherClear,
     /// `stop`: ends the server. Only for the console (`slab test`); not in the zoo, which it would end.
     Stop,
+    /// `save-off`: the server stops saving the world by itself (`slab bench`, so that no save lands
+    /// in a measured tick). Only for the console: a function may not use it, so it is not in the zoo.
+    SaveOff,
     /// `gamerule <rule> [<value>]`; no value queries.
     Gamerule { rule: ResourceLocation, value: Option<GameRuleValue> },
     Effect(Effect),
@@ -1501,7 +1507,7 @@ impl Check for Command {
                 Ok(())
             }
             Command::RandomValue { .. } => Ok(()),
-            Command::Stop | Command::RandomResetAll | Command::WeatherClear | Command::Tick(_) | Command::TimeSetMarker(_) => Ok(()),
+            Command::Stop | Command::SaveOff | Command::RandomResetAll | Command::WeatherClear | Command::Tick(_) | Command::TimeSetMarker(_) | Command::TimeQueryGametime => Ok(()),
             Command::Gamerule { .. } => Ok(()),
             Command::Effect(e) => e.check(),
             Command::Teleport { targets, dest } => {
@@ -1615,12 +1621,14 @@ impl fmt::Display for Command {
             }
             Command::Forceload(fl) => write!(f, "forceload {fl}"),
             Command::Stop => f.write_str("stop"),
+            Command::SaveOff => f.write_str("save-off"),
             Command::Tick(Tick::Freeze) => f.write_str("tick freeze"),
             Command::Tick(Tick::Unfreeze) => f.write_str("tick unfreeze"),
             Command::Tick(Tick::Sprint(n)) => write!(f, "tick sprint {n}"),
             Command::RandomValue { min, max } => write!(f, "random value {min}..{max}"),
             Command::RandomResetAll => f.write_str("random reset *"),
             Command::TimeSetMarker(m) => write!(f, "time set {m}"),
+            Command::TimeQueryGametime => f.write_str("time query gametime"),
             Command::WeatherClear => f.write_str("weather clear"),
             Command::Gamerule { rule, value } => {
                 match dialect::old_game_rule(rule).filter(|_| !dialect::current().has_game_rule_ids()) {
@@ -1962,6 +1970,7 @@ mod tests {
         assert_eq!(Command::Forceload(fl).to_string(), "forceload add -16 -16 15 15");
         assert_eq!(Command::Forceload(Forceload::RemoveAll).to_string(), "forceload remove all");
         assert_eq!(Command::Stop.to_string(), "stop");
+        assert_eq!((Command::SaveOff.to_string(), Command::TimeQueryGametime.to_string()), ("save-off".to_owned(), "time query gametime".to_owned()));
         assert_eq!(Command::Tick(Tick::Sprint(10)).to_string(), "tick sprint 10");
         assert_eq!(Command::Tick(Tick::Freeze).to_string(), "tick freeze");
         assert_eq!((Command::RandomResetAll.to_string(), Command::WeatherClear.to_string(), Command::TimeSetMarker(word("noon")).to_string()), ("random reset *".to_owned(), "weather clear".to_owned(), "time set noon".to_owned()));

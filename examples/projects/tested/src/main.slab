@@ -104,3 +104,13 @@ fn counting_guards_stays_within_a_budget() {
     spawn_guards(3);
     assert_eq(count_guards(), 3, "three guards");
 }
+
+/// A scenario is for `slab bench`, which measures it. `slab test` never runs one, so this one would
+/// fail every `slab test` if it did.
+#[scenario]
+fn never_run_by_slab_test() {
+    fail("slab test ran a scenario");
+    spawn_guards(2);
+    wait(5);
+    dismiss_guards();
+}

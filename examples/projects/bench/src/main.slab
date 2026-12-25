@@ -1,0 +1,83 @@
+// Scenarios: real use of a pack, measured on a real Minecraft server with `slab bench`.
+// `slab test` does not run them; `slab check` checks them like everything else.
+import std::*;
+import game::*;
+import testing::*;
+
+global numbers: list<int> = [];
+global counted: int = 0;
+global counting: bool = false;
+
+/// The numbers 0 to n - 1 in a scrambled order.
+fn scrambled(n: int) -> list<int> {
+    let mut xs: list<int> = [];
+    for i in 0..n {
+        xs.push(i * 7919 % n);
+    }
+    return xs;
+}
+
+/// Sorts `numbers` (insertion sort: slow on purpose, so there is something to measure).
+fn sort_numbers() {
+    let mut i = 1;
+    while i < numbers.len() {
+        let x = numbers[i];
+        let mut j = i - 1;
+        while j >= 0 && numbers[j] > x {
+            numbers[j + 1] = numbers[j];
+            j -= 1;
+        }
+        numbers[j + 1] = x;
+        i += 1;
+    }
+}
+
+/// A long loop, spread over as many ticks as it needs.
+task fn count_to(n: int) {
+    let mut total = 0;
+    for i in 0..n {
+        total += i % 7;
+    }
+    counted = total;
+    counting = false;
+}
+
+/// Work done in one tick.
+#[scenario]
+fn sort_sixty() {
+    numbers = scrambled(60);
+    sort_numbers();
+    assert_eq(numbers[0], 0, "the smallest number comes first");
+    assert_eq(numbers[59], 59, "the largest number comes last");
+}
+
+/// A task of the pack that takes many ticks, and waiting for it to end.
+#[scenario]
+fn count_in_a_task() {
+    counting = true;
+    start count_to(200000);
+    while counting {
+        wait(1);
+    }
+    assert_eq(counted, 599994, "the total");
+}
+
+/// Entities: summon a crowd, let it stand for a second, remove it.
+#[scenario]
+fn a_crowd_of_zombies() {
+    for i in 0..40 {
+        let zombie = summon("minecraft:zombie", i % 8 - 4, -60, i / 8 - 2);
+        tag::add(zombie, "crowd");
+    }
+    wait(20);
+    assert(exists(@e[tag=crowd]), "the crowd is there");
+    kill(@e[tag=crowd]);
+}
+
+/// Tests and scenarios can live side by side: `slab test` runs this one.
+#[test]
+fn sorting_sorts() {
+    numbers = [3, 1, 2];
+    sort_numbers();
+    assert(numbers == [1, 2, 3], "sorted");
+}

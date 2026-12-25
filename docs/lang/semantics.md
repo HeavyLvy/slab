@@ -49,7 +49,7 @@ Semantic analysis runs over the whole project at once: it first registers every 
 
 ## Functions, entry points
 
-`#[load]` runs at load/`/reload`, `#[tick]` every tick, `#[every(N)]` every `N` ticks (`N >= 1`, an int or a time literal like `1s`). At most one per function; such functions take no parameters and return nothing. `#[inline]` copies a function into every caller and `#[inline(never)]` keeps every call a call ([inlining](codegen.md#inlining)); `#[inline]` on a function that calls itself, can return before its end, is a task or is a test is an error. Any other attribute is an error, and attributes are only valid on functions.
+`#[load]` runs at load/`/reload`, `#[tick]` every tick, `#[every(N)]` every `N` ticks (`N >= 1`, an int or a time literal like `1s`). At most one per function; such functions take no parameters and return nothing. `#[inline]` copies a function into every caller and `#[inline(never)]` keeps every call a call ([inlining](codegen.md#inlining)); `#[inline]` on a function that calls itself, can return before its end, is a task, a test or a scenario is an error. `#[test]` and `#[scenario]` functions are tasks that the test runner starts: `slab test` runs the tests and `slab bench` measures the scenarios ([Measuring real use](../guide/bench.md)); a normal build leaves both out. Any other attribute is an error, and attributes are only valid on functions.
 
 ## Builtins (`sema/builtins.rs`)
 

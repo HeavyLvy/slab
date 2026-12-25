@@ -44,6 +44,8 @@ pub struct GenOptions<'a> {
     pub slice_costs: HashMap<u32, u64>,
     /// Generate the `#[test]` functions too (`slab test`); otherwise they are left out.
     pub tests: bool,
+    /// Generate the `#[scenario]` functions too (`slab bench`); otherwise they are left out.
+    pub scenarios: bool,
     /// Tests are strict about failed commands unless they say `lenient` (`slab test --strict-commands`).
     pub strict_default: bool,
 }
@@ -57,7 +59,7 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
     program.objectives = g.objectives();
     program.globals = g.globals();
     // functions of the standard library are only generated when something reaches them
-    let mut reached: Vec<bool> = hir.fns.iter().map(|f| !f.std && (opts.tests || !f.test)).collect();
+    let mut reached: Vec<bool> = hir.fns.iter().map(|f| !f.std && (!f.test || wanted(f, opts))).collect();
     let mut work: Vec<usize> = (0..hir.fns.len()).filter(|&i| reached[i]).collect();
     while let Some(i) = work.pop() {
         let mut calls = Vec::new();
@@ -79,11 +81,11 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
     for i in (0..hir.fns.len()).filter(|&i| reached[i]) {
         g.function(i, &mut program.functions);
     }
-    if opts.tests {
-        for (i, f) in hir.fns.iter().enumerate().filter(|(_, f)| f.test) {
+    if opts.tests || opts.scenarios {
+        for (i, f) in hir.fns.iter().enumerate().filter(|(_, f)| f.test && wanted(f, opts)) {
             let module = &hir.modules[f.module];
             let shown = if module == "main" { f.name.clone() } else { format!("{module}::{}", f.name) };
-            program.tests.push(ir::TestInfo { name: shown, function: g.fn_names[i].clone(), origin: (hir.files[f.module], f.span), strict_commands: is_strict(f, opts.strict_default), max_commands: f.test_opts.max_commands });
+            program.tests.push(ir::TestInfo { name: shown, function: g.fn_names[i].clone(), origin: (hir.files[f.module], f.span), strict_commands: is_strict(f, opts.strict_default), max_commands: f.test_opts.max_commands, scenario: f.test_opts.scenario });
         }
     }
     g.watchdog();
@@ -98,9 +100,16 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
     if g.errors.is_empty() { Ok(program) } else { Err(g.errors) }
 }
 
-/// Whether a test fails when a command whose result it ignores fails.
+/// Whether a test fails when a command whose result it ignores fails. Never a scenario: the checks
+/// would be part of what it measures.
 fn is_strict(f: &h::FnDef, default: bool) -> bool {
-    f.test_opts.strict_commands || (default && !f.test_opts.lenient)
+    !f.test_opts.scenario && (f.test_opts.strict_commands || (default && !f.test_opts.lenient))
+}
+
+/// Whether this build has the `#[test]` or `#[scenario]` `f`: tests for `slab test`, scenarios for
+/// `slab bench`.
+fn wanted(f: &h::FnDef, opts: &GenOptions) -> bool {
+    if f.test_opts.scenario { opts.scenarios } else { opts.tests }
 }
 
 fn sanitize(s: &str) -> String {
@@ -664,8 +673,8 @@ impl<'a> Gen<'a> {
                 let v = value.as_ref().map(|e| self.expr(e));
                 self.flush(out);
                 // leaving a task for good: it is no longer running
-                if let Some(t) = &self.task {
-                    out.push(ir::Stmt::Assign { target: ir::VarRef::Global(t.running.clone()), value: ir::Expr::Int(0) });
+                if let Some(running) = self.task.as_ref().map(|t| t.running.clone()) {
+                    out.push(ir::Stmt::Assign { target: ir::VarRef::Global(running), value: ir::Expr::Int(0) });
                     out.extend(self.test_end());
                 }
                 out.push(ir::Stmt::Return(v));
