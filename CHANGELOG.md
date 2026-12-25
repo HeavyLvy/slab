@@ -4,9 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Upgrading
+## [0.4.0] - 2026-12-25
+
+### Upgrading from 0.3
 
 - **Objectives of modules other than `main` have the pack's namespace in front**: `objective points` in `maps/arena.slab` of the pack `my_game` was `maps__arena_points` and is now `my_game.maps__arena_points`, so two packs with a module of the same name no longer share it. slab's own code uses the new name; a raw command (`run_command` or a `/` line) that names the old one has to be changed, as does a tool outside slab that does. Objectives declared in `main.slab` keep their names.
+- **A function that is copied into every caller no longer has a file of its own** ([inlining](docs/lang/codegen.md#inlining)), so `/function my_pack:name` from the chat, a command block or another pack stops working for it. Entry points and `pub` functions without parameters keep their files. For any other function you call that way, mark it `pub` or `#[inline(never)]`, or build with `optimize = "none"`. Of the 0.3 examples, 42 functions of `e2e` (such as `branch_test`, which only `world_test` calls) went this way; slab-lua builds and passes its tests unchanged.
 
 ### Projects
 
@@ -98,7 +101,8 @@ The first public release.
 - A language server and a VS Code extension: diagnostics, hover, go to definition, completion, outline, semantic highlighting and formatting.
 - Documentation as an mdBook: a guide, references and a generated standard library page.
 
-[Unreleased]: https://github.com/HeavyLvy/slab/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HeavyLvy/slab/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/HeavyLvy/slab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/HeavyLvy/slab/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/HeavyLvy/slab/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/HeavyLvy/slab/releases/tag/v0.1.0
