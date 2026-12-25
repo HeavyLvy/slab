@@ -32,6 +32,9 @@ pub struct ModuleInput<'a> {
     /// A module of the embedded standard library (`src/stdlib`): the only place `#[intrinsic]`
     /// and `#[lang]` are allowed.
     pub std: bool,
+    /// The project (0) or dependency it belongs to (`project::Package`): a module is never a
+    /// submodule of a module of another one.
+    pub package: usize,
 }
 
 /// File indices of the embedded standard library when it is added by [`check`] or
@@ -40,12 +43,12 @@ pub const STD_FILE_BASE: usize = 1_000_000;
 
 /// The embedded standard library as checker inputs, numbering the files from `first_file`.
 pub fn std_inputs(first_file: usize) -> Vec<ModuleInput<'static>> {
-    crate::stdlib::newest().iter().enumerate().map(|(i, (m, program))| ModuleInput { name: m.name, file: first_file + i, program, std: true }).collect()
+    crate::stdlib::newest().iter().enumerate().map(|(i, (m, program))| ModuleInput { name: m.name, file: first_file + i, program, std: true, package: 0 }).collect()
 }
 
 /// Checks a single-file program (module `main`) together with the standard library.
 pub fn check(program: &ast::Program) -> Result<Checked, Report> {
-    let mut inputs = vec![ModuleInput { name: "main", file: 0, program, std: false }];
+    let mut inputs = vec![ModuleInput { name: "main", file: 0, program, std: false, package: 0 }];
     inputs.extend(std_inputs(STD_FILE_BASE));
     check_modules(&inputs)
 }
@@ -66,8 +69,8 @@ pub fn check_modules(modules: &[ModuleInput]) -> Result<Checked, Report> {
 /// expand, and the errors of the expansion.
 fn with_expansion<'a>(modules: &'a [ModuleInput<'a>], expanded: &'a Option<(Vec<ast::Program>, Vec<Diagnostic>)>) -> (Vec<ModuleInput<'a>>, Vec<Diagnostic>) {
     match expanded {
-        Some((programs, errors)) => (modules.iter().zip(programs).map(|(m, p)| ModuleInput { name: m.name, file: m.file, program: p, std: m.std }).collect(), errors.clone()),
-        None => (modules.iter().map(|m| ModuleInput { name: m.name, file: m.file, program: m.program, std: m.std }).collect(), Vec::new()),
+        Some((programs, errors)) => (modules.iter().zip(programs).map(|(m, p)| ModuleInput { name: m.name, file: m.file, program: p, std: m.std, package: m.package }).collect(), errors.clone()),
+        None => (modules.iter().map(|m| ModuleInput { name: m.name, file: m.file, program: m.program, std: m.std, package: m.package }).collect(), Vec::new()),
     }
 }
 
@@ -134,6 +137,8 @@ struct ModScope<'a> {
     imported_lang_types: HashMap<String, Ty>,
     /// Part of the embedded standard library.
     std: bool,
+    /// See [`ModuleInput::package`].
+    package: usize,
 }
 
 struct StructInfo<'a> {
@@ -365,6 +370,7 @@ impl<'a> Checker<'a> {
                 lang_types: HashMap::new(),
                 imported_lang_types: HashMap::new(),
                 std: m.std,
+                package: m.package,
             })
             .collect();
         let by_name = mods.iter().enumerate().map(|(i, m)| (m.name.clone(), i)).collect();
@@ -483,6 +489,7 @@ impl<'a> Checker<'a> {
         if let Some((first, rest)) = name.split_once("::")
             && let Some(&base) = m.modules.get(first)
             && let Some(&i) = self.by_name.get(&format!("{}::{rest}", self.mods[base].name))
+            && self.mods[i].package == self.mods[base].package
         {
             return Some(i);
         }
@@ -793,7 +800,9 @@ impl<'a> Checker<'a> {
         let types: Vec<(String, StructId)> = self.mods[target].types.iter().filter(|(_, (_, public))| *public).map(|(n, (s, _))| (n.clone(), *s)).collect();
         let lang: Vec<(String, Ty)> = self.mods[target].lang_types.iter().filter(|(_, (_, public))| *public).map(|(n, (t, _))| (n.clone(), t.clone())).collect();
         let prefix = format!("{}::", self.mods[target].name);
-        let subs: Vec<(String, usize)> = self.by_name.iter().filter_map(|(n, &i)| n.strip_prefix(&prefix).filter(|r| !r.contains("::")).map(|r| (r.to_owned(), i))).collect();
+        // a dependency's own dependencies are not its submodules
+        let package = self.mods[target].package;
+        let subs: Vec<(String, usize)> = self.by_name.iter().filter(|&(_, &i)| self.mods[i].package == package).filter_map(|(n, &i)| n.strip_prefix(&prefix).filter(|r| !r.contains("::")).map(|r| (r.to_owned(), i))).collect();
         for (n, sym) in values {
             if !self.name_taken(mi, &n) {
                 self.mods[mi].imported_values.insert(n, sym);
@@ -822,7 +831,7 @@ impl<'a> Checker<'a> {
         let value = self.mods[target].values.get(&name.name).copied();
         let ty = self.mods[target].types.get(&name.name).copied();
         let lang = self.mods[target].lang_types.get(&name.name).cloned();
-        let sub = self.by_name.get(&format!("{}::{}", self.mods[target].name, name.name)).copied();
+        let sub = self.by_name.get(&format!("{}::{}", self.mods[target].name, name.name)).copied().filter(|&i| self.mods[i].package == self.mods[target].package);
         if value.is_none() && ty.is_none() && lang.is_none() && sub.is_none() {
             let msg = format!("module `{}` has no item `{}`", self.mods[target].name, name.name);
             self.error(name.span, msg);

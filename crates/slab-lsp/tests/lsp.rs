@@ -745,3 +745,57 @@ fn included_files_are_checked_explained_and_completed() {
     ws.change(&uri, &text.replace('|', ""), 3);
     assert!(labels(&ws, text).contains(&"include_str!".to_owned()));
 }
+
+#[test]
+fn a_dependency_is_checked_and_leads_into_its_files() {
+    let app = "import lib;\nimport lib::util;\n\n#[load]\nfn boot() {\n    let _n = lib::twice(util::LIMIT);\n}\n";
+    let lib = "pub fn twice(x: int) -> int {\n    return x * 2;\n}\n";
+    let util = "pub const LIMIT: int = 4;\n";
+    let d = Dir::new(
+        "deps",
+        &[
+            ("app/Slab.toml", "[project]\nname = \"app\"\n[dependencies]\nlib = { path = \"../lib\" }\n"),
+            ("app/src/main.slab", app),
+            ("lib/Slab.toml", "[project]\nname = \"lib\"\n"),
+            ("lib/src/main.slab", lib),
+            ("lib/src/util.slab", util),
+        ],
+    );
+    let mut ws = Workspace::default();
+    let uri = file_uri(&d.0.join("app/src/main.slab"));
+    let publishes = ws.open(&uri, app, 1);
+    assert_eq!(publishes.len(), 1);
+    assert!(publishes[0].diagnostics.is_empty(), "{:?}", publishes[0].diagnostics.iter().map(|x| x.message.clone()).collect::<Vec<_>>());
+    {
+        let (state, _, module) = ws.locate(&uri).unwrap();
+        let module = module.unwrap();
+        let lands = |at: usize, file: &str, name: &str| {
+            let def = state.goto_definition(module, at).unwrap_or_else(|| panic!("{name} resolves"));
+            let f = &state.sources.files[def.file_idx];
+            assert!(std::path::Path::new(&f.name).ends_with(file), "{name}: {}", f.name);
+            if !name.is_empty() {
+                assert_eq!(&f.text[def.span.start as usize..def.span.end as usize], name);
+            }
+        };
+        lands(app.find("twice").unwrap(), "lib/src/main.slab", "twice");
+        lands(app.find("LIMIT").unwrap(), "lib/src/util.slab", "LIMIT");
+        lands(app.find("util;").unwrap(), "lib/src/util.slab", "");
+        let hover = state.hover(module, app.find("twice").unwrap()).expect("hover");
+        assert!(hover.contains("fn twice(x: int) -> int"), "{hover}");
+    }
+    // a file of the dependency is checked as a project of its own, and the app's diagnostics stay
+    // with the app's files
+    let lib_uri = file_uri(&d.0.join("lib/src/main.slab"));
+    let publishes = ws.open(&lib_uri, lib, 1);
+    assert!(publishes.iter().all(|p| p.diagnostics.is_empty()), "{publishes:?}");
+    let broken = "pub fn twice(x: int) -> int {\n    return \"no\";\n}\n";
+    let publishes = ws.change(&lib_uri, broken, 2);
+    let on_lib: Vec<&state::Publish> = publishes.iter().filter(|p| p.uri == lib_uri).collect();
+    assert_eq!(on_lib.len(), 1, "{publishes:?}");
+    assert!(on_lib[0].diagnostics.iter().any(|x| x.message.contains("mismatched types")), "{publishes:?}");
+    // the app sees the edited text too
+    let publishes = ws.change(&uri, app, 2);
+    let on_app: Vec<&state::Publish> = publishes.iter().filter(|p| p.uri == uri).collect();
+    assert!(on_app.len() == 1 && on_app[0].diagnostics.is_empty(), "{publishes:?}");
+    assert!(publishes.iter().all(|p| p.uri != lib_uri), "the app does not report on the library's file: {publishes:?}");
+}

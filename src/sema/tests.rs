@@ -872,7 +872,7 @@ fn project(files: &[(&str, &str)]) -> Result<Checked, Vec<(usize, String)>> {
             parse(&src).unwrap_or_else(|e| panic!("parse error: {}\n{src}", e.message))
         })
         .collect();
-    let mut inputs: Vec<ModuleInput> = files.iter().zip(&programs).enumerate().map(|(i, ((name, _), program))| ModuleInput { name, file: i, program, std: false }).collect();
+    let mut inputs: Vec<ModuleInput> = files.iter().zip(&programs).enumerate().map(|(i, ((name, _), program))| ModuleInput { name, file: i, program, std: false, package: 0 }).collect();
     inputs.extend(super::std_inputs(super::STD_FILE_BASE));
     check_modules(&inputs).map_err(|r| r.errors.into_iter().map(|d| (d.file, d.message)).collect())
 }

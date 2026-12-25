@@ -1,0 +1,8 @@
+[project]
+name = "deps-lib"
+description = "A library that examples/projects/deps-app compiles into its pack"
+minecraft = ["1.21.1", "26.1", "26.2", "26.3", "26.4"]
+
+[build]
+# also for its tasks inside deps-app
+task-budget = 2000

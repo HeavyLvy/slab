@@ -34,6 +34,26 @@ fn example_projects_compile() {
 }
 
 #[test]
+fn the_example_with_a_dependency_compiles_it_in() {
+    // without inlining, so that each function the app reaches has a file to look for
+    let c = compile::compile(&example("deps-app"), &Options { optimize: Some(slab::optimize::Level::None), ..Options::default() }).ok().unwrap_or_else(|| panic!("deps-app should compile"));
+    assert_eq!(c.namespace, "deps_app");
+    assert!(c.warnings.is_empty(), "{} warning(s)", c.warnings.len());
+    let files = c.pack.files().unwrap();
+    for f in ["lib__setup", "lib__add", "lib__counter__bump", "counter__bump"] {
+        assert!(files.contains_key(&format!("data/deps_app/function/{f}.mcfunction")), "{f}");
+    }
+    assert!(!files.contains_key("data/deps_app/function/lib__unused.mcfunction"), "what the app does not use is left out");
+    assert!(!files.keys().any(|k| k.starts_with("data/deps_lib/")), "the library has no namespace of its own in the pack");
+    // its tests are the app's, and the library builds and checks on its own too
+    let list = slab(&["test", example("deps-app").to_str().unwrap(), "--list"]);
+    let out = String::from_utf8_lossy(&list.stdout);
+    assert!(list.status.success() && out.contains("same_names_stay_apart") && !out.contains("setup_ran"), "{out}");
+    let list = slab(&["test", example("deps-lib").to_str().unwrap(), "--list"]);
+    assert!(String::from_utf8_lossy(&list.stdout).contains("setup_ran"));
+}
+
+#[test]
 fn build_command_writes_a_folder_and_a_zip() {
     let out = scratch("build").join("pack");
     let o = slab(&["build", example("hello").to_str().unwrap(), "-o", out.to_str().unwrap(), "--zip", "--namespace", "demo"]);

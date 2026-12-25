@@ -5,26 +5,66 @@
 //!
 //! A project has a `Slab.toml` (`manifest.rs`) and keeps its code in `src/`, with `src/main.slab`
 //! as the root. A bare directory with a `main.slab` and no `Slab.toml` still works.
+//!
+//! The `[dependencies]` of `Slab.toml` are other projects whose modules are loaded too
+//! (docs/lang/modules.md): `import lua::vm;` is `vm.slab` of the dependency `lua`, and `import lua;`
+//! its `main.slab`. Their imports are rewritten to these full names (`import vm;` in the dependency
+//! becomes `import lua::vm;`), so the checker and code generation see one program.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-use crate::diag::{Diagnostic, SourceFile, SourceMap};
+use crate::diag::{Diagnostic, SourceFile, SourceMap, Span};
 use crate::includes;
-use crate::manifest;
+use crate::manifest::{self, Manifest};
 use crate::syntax::ast::{self, ItemKind};
 use crate::syntax::parse_tolerant;
 
 pub const ROOT_FILE: &str = "main.slab";
 
 pub struct Module {
-    /// `"main"` for the root, otherwise the import path: `"maps::arena"`.
+    /// `"main"` for the root, otherwise the import path: `"maps::arena"`. A dependency's modules
+    /// start with its name (`"lua"` is its `main.slab`, `"lua::vm"` its `vm.slab`).
     pub name: String,
     /// Part of the embedded standard library (`std`, `game`, ...), not a file of the project.
     pub std: bool,
+    /// Index into [`Project::packages`]: 0 is the project itself (also for the standard library).
+    pub package: usize,
+    /// The `main.slab` of the project or of a dependency: always part of the program.
+    pub is_main: bool,
     /// Index into [`Project::sources`].
     pub file: usize,
     pub program: ast::Program,
+}
+
+/// The project, or one of the projects it depends on (`[dependencies]`).
+pub struct Package {
+    /// The name its dependent imports it by (`lua`); empty for the project itself.
+    pub name: String,
+    /// What the names of its modules start with: empty for the project, `lua` for a dependency,
+    /// `lua::util` for a dependency of that one.
+    pub prefix: String,
+    /// The folder of its `Slab.toml` (for a project without one, the folder of `main.slab`).
+    pub dir: PathBuf,
+    /// The folder of its `main.slab`.
+    pub root: PathBuf,
+    pub manifest: Option<Manifest>,
+    /// Its own dependencies: the name and the index into [`Project::packages`].
+    pub deps: Vec<(String, usize)>,
+    /// Dependencies that could not be loaded and why (only [`load_tolerant`] goes on without them).
+    pub broken: Vec<(String, String)>,
+}
+
+impl Package {
+    /// The name of its module `path` (`[]` is its `main.slab`).
+    fn module_name(&self, path: &[&str]) -> String {
+        match (self.prefix.is_empty(), path.is_empty()) {
+            (true, true) => "main".to_owned(),
+            (true, false) => path.join("::"),
+            (false, true) => self.prefix.clone(),
+            (false, false) => format!("{}::{}", self.prefix, path.join("::")),
+        }
+    }
 }
 
 pub struct Project {
@@ -35,6 +75,8 @@ pub struct Project {
     pub modules: Vec<Module>,
     /// The files `include_*!` asks for, also those that do not exist.
     pub includes: Vec<PathBuf>,
+    /// `packages[0]` is the project, the others are its dependencies (and theirs).
+    pub packages: Vec<Package>,
 }
 
 pub enum LoadError {
@@ -139,24 +181,188 @@ pub fn load_tolerant(root_file: &Path, overlay: &Overlay) -> Result<(Project, Ve
 }
 
 /// The files the project at `path` includes, for `slab build --watch`. Files that are missing are in
-/// it too: creating one is a change.
+/// it too: creating one is a change. The modules and `Slab.toml` of its dependencies count too.
 pub fn included_files(path: &Path) -> Vec<PathBuf> {
-    find_root_file(path).ok().and_then(|root| load_tolerant(&root, &Overlay::default()).ok()).map(|(p, _)| p.includes).unwrap_or_default()
+    let Some((p, _)) = find_root_file(path).ok().and_then(|root| load_tolerant(&root, &Overlay::default()).ok()) else { return Vec::new() };
+    let mut files = p.includes;
+    files.extend(p.packages.iter().skip(1).map(|pkg| pkg.dir.join(manifest::FILE)));
+    files.extend(p.modules.iter().filter(|m| !m.std && m.package != 0).map(|m| PathBuf::from(&p.sources.files[m.file].name)));
+    files
+}
+
+/// Reads the `Slab.toml` of the project whose source root is `root`, then those of its
+/// dependencies and theirs. A cycle, and one folder reached as two dependencies, are errors.
+fn load_packages(root: &Path, tolerant: bool) -> Result<Vec<Package>, String> {
+    let src = if root.as_os_str().is_empty() { Path::new(".") } else { root };
+    let dir = project_dir(src);
+    let manifest = if dir == resolve(src) {
+        None
+    } else {
+        match manifest::load(&dir) {
+            Ok(m) => Some(m),
+            // the language server still checks the code when Slab.toml has a mistake
+            Err(_) if tolerant => None,
+            Err(e) => return Err(e),
+        }
+    };
+    let mut packages = Packages { list: vec![Package { name: String::new(), prefix: String::new(), dir, root: root.to_path_buf(), manifest, deps: Vec::new(), broken: Vec::new() }], tolerant };
+    packages.add_deps(0, &mut vec![0])?;
+    Ok(packages.list)
+}
+
+struct Packages {
+    list: Vec<Package>,
+    tolerant: bool,
+}
+
+impl Packages {
+    /// Loads the dependencies of package `pi`; `stack` holds the packages that led to it.
+    fn add_deps(&mut self, pi: usize, stack: &mut Vec<usize>) -> Result<(), String> {
+        let deps = self.list[pi].manifest.as_ref().map(|m| m.dependencies.clone()).unwrap_or_default();
+        for d in deps {
+            match self.add(pi, &d, stack) {
+                Ok(di) => self.list[pi].deps.push((d.name.clone(), di)),
+                Err(why) if self.tolerant => self.list[pi].broken.push((d.name.clone(), why)),
+                Err(why) => return Err(why),
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, pi: usize, d: &manifest::Dependency, stack: &mut Vec<usize>) -> Result<usize, String> {
+        let from = &self.list[pi];
+        let at = format!("{}:{}: the dependency `{}`", from.dir.join(manifest::FILE).display(), d.line, d.name);
+        let dir = resolve(&from.dir.join(&d.path));
+        if !dir.is_dir() {
+            return Err(format!("{at}: there is no folder {}", dir.display()));
+        }
+        if !dir.join(manifest::FILE).is_file() {
+            return Err(format!("{at}: {} has no {}, so it is not a slab project", dir.display(), manifest::FILE));
+        }
+        let shown = |p: &Package| p.manifest.as_ref().map_or_else(|| p.dir.display().to_string(), |m| m.name.clone());
+        if let Some(pos) = stack.iter().position(|&s| self.list[s].dir == dir) {
+            let cycle: Vec<String> = stack[pos..].iter().chain([&stack[pos]]).map(|&s| shown(&self.list[s])).collect();
+            return Err(format!("{at} depends on the project that depends on it, a cycle: {}", cycle.join(" -> ")));
+        }
+        if let Some(other) = self.list.iter().find(|p| p.dir == dir) {
+            return Err(format!("{at} is {}, which is already the dependency `{}`; one project reached as two dependencies is not supported yet", dir.display(), other.prefix));
+        }
+        let manifest = manifest::load(&dir)?;
+        // what its command makes would be missing from the pack, so this is no silent build
+        if manifest.build_command.is_some() || !manifest.include_pack.is_empty() {
+            let what = if manifest.build_command.is_some() { "a build command (`command` under `[build]`)" } else { "`include-pack` under `[build]`" };
+            return Err(format!("{at}: {} has {what}; the build commands and packs of dependencies come in a later version of slab", dir.join(manifest::FILE).display()));
+        }
+        let root = dir.join(manifest::SOURCE_DIR);
+        if !root.join(ROOT_FILE).is_file() {
+            return Err(format!("{at}: {} expects the root module at {}", manifest::FILE, root.join(ROOT_FILE).display()));
+        }
+        let prefix = if from.prefix.is_empty() { d.name.clone() } else { format!("{}::{}", from.prefix, d.name) };
+        self.list.push(Package { name: d.name.clone(), prefix, dir, root, manifest: Some(manifest), deps: Vec::new(), broken: Vec::new() });
+        let di = self.list.len() - 1;
+        stack.push(di);
+        let done = self.add_deps(di, stack);
+        stack.pop();
+        done.map(|()| di)
+    }
+}
+
+/// Where the import `imp` in a module of package `pi` leads: the name, file and package of the
+/// module to load. In a dependency the path is rewritten to the full name (`vm` -> `lua::vm`).
+fn follow_import(packages: &[Package], pi: usize, imp: &mut ast::ImportDecl, file: usize, diagnostics: &mut Vec<Diagnostic>) -> Option<(String, PathBuf, usize)> {
+    let here = &packages[pi];
+    let names: Vec<String> = imp.path.iter().map(|i| i.name.clone()).collect();
+    let segs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let key = segs.join("::");
+    let span = imp.path[0].span.to(imp.path[imp.path.len() - 1].span);
+    if key == "main" {
+        diagnostics.push(Diagnostic::new("the root module `main` cannot be imported", span).in_file(file));
+        return None;
+    }
+    if crate::stdlib::is_import_path(&key) {
+        // a file of the project with the name of a library module can never be reached
+        if module_file(&here.root, &segs).is_file() {
+            diagnostics.push(Diagnostic::new(format!("`{key}` is a module of the standard library, so the file {}.slab next to it is never used", segs.join("/")), span).hint(format!("rename the file and import it by its new name (the library has the modules {})", crate::stdlib::MODULES.iter().map(|m| format!("`{}`", m.name)).collect::<Vec<_>>().join(", "))).in_file(file));
+        }
+        return None;
+    }
+    // `lua::..` is in the dependency `lua`, anything else in this project (or dependency)
+    let (target, local) = match here.deps.iter().find(|(n, _)| n == segs[0]) {
+        Some(&(_, d)) => {
+            if module_file(&here.root, &segs[..1]).is_file() || here.root.join(segs[0]).is_dir() {
+                diagnostics.push(Diagnostic::new(format!("`{}` is a dependency, so the module `{}` next to `{ROOT_FILE}` is never used", segs[0], segs[0]), span).hint(format!("rename the file or folder `{}`, or the dependency in {}", segs[0], manifest::FILE)).in_file(file));
+            }
+            (d, &segs[1..])
+        }
+        None => {
+            if let Some((_, why)) = here.broken.iter().find(|(n, _)| n == segs[0]) {
+                diagnostics.push(Diagnostic::new(format!("the dependency `{}` could not be loaded", segs[0]), span).hint(why.clone()).in_file(file));
+                return None;
+            }
+            (pi, &segs[..])
+        }
+    };
+    let pkg = &packages[target];
+    let dependency = target != pi;
+    if local.first() == Some(&"main") {
+        let hint = if dependency { format!("a dependency's `{ROOT_FILE}` is imported by the dependency's name: `import {};`", segs[0]) } else { "move what you need into a module of its own".to_owned() };
+        diagnostics.push(Diagnostic::new(format!("`{key}` is a root module, which cannot be imported like this"), span).hint(hint).in_file(file));
+        return None;
+    }
+    if dependency
+        && let Some(first) = local.first()
+        && pkg.deps.iter().any(|(n, _)| n == first)
+    {
+        diagnostics.push(Diagnostic::new(format!("`{}::{first}` is a dependency of `{}`, not one of its modules", segs[0], segs[0]), span).hint(format!("add `{first}` to the [dependencies] of this project to use it")).in_file(file));
+        return None;
+    }
+    // the module itself, or for `import a::b::c;` the module `a::b` with the item `c`
+    let module = |path: &[&str]| if path.is_empty() { dependency.then(|| pkg.root.join(ROOT_FILE)) } else { Some(module_file(&pkg.root, path)).filter(|f| f.is_file()) };
+    let found = match module(local) {
+        Some(f) => Some((local, f)),
+        None if !local.is_empty() => module(&local[..local.len() - 1]).map(|f| (&local[..local.len() - 1], f)),
+        None => None,
+    };
+    let Some((path, found)) = found else {
+        let rel = format!("{}.slab", local.join("/"));
+        let hint = if dependency { format!("the dependency `{}` has no file `{rel}` in {}", segs[0], pkg.root.display()) } else { format!("create the file `{rel}` next to `{ROOT_FILE}` (in the same directory)") };
+        diagnostics.push(Diagnostic::new(format!("cannot find module `{key}`"), span).hint(hint).in_file(file));
+        return None;
+    };
+    if !here.prefix.is_empty() {
+        // a dependency's `import vm;` is the module `lua::vm` of the whole program
+        let at = Span { start: span.start, end: span.start };
+        let mut full: Vec<ast::Ident> = here.prefix.split("::").map(|p| ast::Ident { name: p.to_owned(), span: at }).collect();
+        full.append(&mut imp.path);
+        imp.path = full;
+    }
+    Some((pkg.module_name(path), found, target))
 }
 
 fn load_inner(root_file: &Path, overlay: &Overlay, tolerant: bool) -> Result<(Project, Vec<Diagnostic>), LoadError> {
     let root = root_file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let packages = load_packages(&root, tolerant).map_err(LoadError::Io)?;
     let mut sources = SourceMap::default();
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let mut modules: Vec<Module> = Vec::new();
     let mut loaded: HashMap<String, usize> = HashMap::new();
-    let mut includes = includes::Reader::new(project_dir(if root.as_os_str().is_empty() { Path::new(".") } else { &root }));
-    // (module name, file path)
-    let mut queue: VecDeque<(String, PathBuf)> = VecDeque::new();
-    queue.push_back(("main".to_owned(), root_file.to_path_buf()));
+    // `include_*!` paths start at the folder of the package the file is in
+    let mut readers: Vec<includes::Reader> = packages.iter().map(|p| includes::Reader::new(p.dir.clone())).collect();
+    // (module name, file path, package)
+    let mut queue: VecDeque<(String, PathBuf, usize)> = VecDeque::new();
+    queue.push_back(("main".to_owned(), root_file.to_path_buf(), 0));
     loaded.insert("main".to_owned(), 0);
+    // the `main.slab` of every dependency is part of the program, also when nothing imports it;
+    // they come after the project's own modules, so its names stay as they are
+    let mut mains = (1..packages.len()).map(|pi| (packages[pi].prefix.clone(), packages[pi].root.join(ROOT_FILE), pi));
 
-    while let Some((name, path)) = queue.pop_front() {
+    loop {
+        let next = queue.pop_front().or_else(|| {
+            let (name, path, pi) = mains.find(|(name, _, _)| !loaded.contains_key(name))?;
+            loaded.insert(name.clone(), loaded.len());
+            Some((name, path, pi))
+        });
+        let Some((name, path, pi)) = next else { break };
         let text = match overlay.get(&path) {
             Some(t) => t.clone(),
             None => std::fs::read_to_string(&path).map_err(|e| {
@@ -173,43 +379,28 @@ fn load_inner(root_file: &Path, overlay: &Overlay, tolerant: bool) -> Result<(Pr
         let parsed = parse_tolerant(&sources.files[file].text);
         diagnostics.extend(parsed.errors.into_iter().map(|d| d.in_file(file)));
         let mut program = parsed.program;
-        includes.read(&mut program, file, &mut diagnostics);
-        for item in &program.items {
-            let ItemKind::Import(imp) = &item.kind else { continue };
-            let segs: Vec<&str> = imp.path.iter().map(|i| i.name.as_str()).collect();
-            let key = segs.join("::");
-            let span = imp.path[0].span.to(imp.path[imp.path.len() - 1].span);
-            if key == "main" {
-                diagnostics.push(Diagnostic::new("the root module `main` cannot be imported", span).in_file(file));
-                continue;
+        readers[pi].read(&mut program, file, &mut diagnostics);
+        for item in &mut program.items {
+            let ItemKind::Import(imp) = &mut item.kind else { continue };
+            let Some((key, target, package)) = follow_import(&packages, pi, imp, file, &mut diagnostics) else { continue };
+            if !loaded.contains_key(&key) {
+                // module numbers follow discovery order: main first, then in order of first import
+                loaded.insert(key.clone(), loaded.len());
+                queue.push_back((key, target, package));
             }
-            if loaded.contains_key(&key) || crate::stdlib::is_import_path(&key) {
-                // a file of the project with the name of a library module can never be reached
-                if crate::stdlib::is_import_path(&key) && module_file(&root, &segs).is_file() {
-                    diagnostics.push(Diagnostic::new(format!("`{key}` is a module of the standard library, so the file {}.slab next to it is never used", segs.join("/")), span).hint(format!("rename the file and import it by its new name (the library has the modules {})", crate::stdlib::MODULES.iter().map(|m| format!("`{}`", m.name)).collect::<Vec<_>>().join(", "))).in_file(file));
-                }
-                continue;
-            }
-            let target = module_file(&root, &segs);
-            if !target.is_file() {
-                let rel = format!("{}.slab", segs.join("/"));
-                diagnostics.push(Diagnostic::new(format!("cannot find module `{key}`"), span).hint(format!("create the file `{rel}` next to `{ROOT_FILE}` (in the same directory)")).in_file(file));
-                continue;
-            }
-            // module numbers follow discovery order: main first, then in order of first import
-            loaded.insert(key.clone(), loaded.len());
-            queue.push_back((key, target));
         }
-        modules.push(Module { name, std: false, file, program });
+        let is_main = name == "main" || (pi != 0 && name == packages[pi].prefix);
+        modules.push(Module { name, std: false, package: pi, is_main, file, program });
     }
     // the standard library is part of every project
     for (m, program) in crate::stdlib::parsed() {
         let file = sources.add(SourceFile::new(crate::stdlib::file_path(m).display().to_string(), m.source.to_owned()));
-        modules.push(Module { name: m.name.to_owned(), std: true, file, program: program.clone() });
+        modules.push(Module { name: m.name.to_owned(), std: true, package: 0, is_main: false, file, program: program.clone() });
     }
+    let includes = readers.into_iter().flat_map(|r| r.files).collect();
 
     if tolerant || diagnostics.is_empty() {
-        Ok((Project { root, sources, modules, includes: includes.files }, diagnostics))
+        Ok((Project { root, sources, modules, includes, packages }, diagnostics))
     } else {
         Err(LoadError::Invalid { sources, diagnostics })
     }
@@ -358,5 +549,97 @@ mod tests {
             Err(LoadError::Invalid { diagnostics, .. }) => assert!(diagnostics[0].message.contains("module of the standard library"), "{}", diagnostics[0].message),
             _ => panic!("expected an error"),
         }
+    }
+
+    #[test]
+    fn an_item_of_a_module_can_be_imported_by_its_path() {
+        let d = Dir::new("item", &[("main.slab", "import util::clamp; import maps::arena::start as go; fn main() {}"), ("util.slab", "pub fn clamp() {}"), ("maps/arena.slab", "pub fn start() {}")]);
+        let p = load(&d.0.join("main.slab")).ok().expect("loads");
+        assert_eq!(names(&p), ["main", "util", "maps::arena"]);
+    }
+
+    const APP: &str = "[project]\nname = \"app\"\n[dependencies]\nlib = { path = \"../lib\" }\n";
+
+    fn load_app(d: &Dir) -> Result<Project, String> {
+        match load(&d.0.join("app/src/main.slab")) {
+            Ok(p) => Ok(p),
+            Err(LoadError::Io(m)) => Err(m),
+            Err(LoadError::Invalid { sources, diagnostics }) => Err(diagnostics.iter().map(|d| format!("{}\n{}", sources.render(d), d.hint.clone().unwrap_or_default())).collect()),
+        }
+    }
+
+    #[test]
+    fn dependencies_are_modules_named_after_them() {
+        let d = Dir::new(
+            "deps",
+            &[
+                ("app/Slab.toml", APP),
+                ("app/src/main.slab", "import lib::tools; import lib::helper as h; import util; fn main() {}"),
+                ("app/src/util.slab", "import lib::{f};"),
+                ("lib/Slab.toml", "[project]\nname = \"lib\"\n"),
+                ("lib/src/main.slab", "import tools; import game::*; pub fn f() {}"),
+                ("lib/src/tools.slab", "import helper::{g}; import main;"),
+                ("lib/src/helper.slab", "pub fn g() {}"),
+                ("lib/src/never.slab", "this is not slab"),
+            ],
+        );
+        let Err(e) = load_app(&d) else { panic!("`import main;` in the dependency is an error") };
+        assert!(e.contains("the root module `main` cannot be imported") && e.contains("tools.slab:1:"), "{e}");
+        fs::write(d.0.join("lib/src/tools.slab"), "import helper::{g};").unwrap();
+        let p = load_app(&d).unwrap_or_else(|e| panic!("{e}"));
+        // the project's modules first, then the dependency's in order of first import, its main.slab last
+        assert_eq!(names(&p), ["main", "lib::tools", "lib::helper", "util", "lib"]);
+        let pkg: Vec<(usize, bool)> = p.modules.iter().filter(|m| !m.std).map(|m| (m.package, m.is_main)).collect();
+        assert_eq!(pkg, [(0, true), (1, false), (1, false), (0, false), (1, true)]);
+        assert_eq!((p.packages[1].name.as_str(), p.packages[1].prefix.as_str()), ("lib", "lib"));
+        assert_eq!(p.packages[1].dir, resolve(&d.0.join("lib")));
+        // the dependency's imports now say which module of the whole program they mean
+        let imports = |m: usize| -> Vec<String> { p.modules[m].program.items.iter().filter_map(|i| if let ItemKind::Import(imp) = &i.kind { Some(imp.path.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join("::")) } else { None }).collect() };
+        assert_eq!(imports(0), ["lib::tools", "lib::helper", "util"], "the project's own stay as they are");
+        assert_eq!(imports(4), ["lib::tools", "game"]);
+        assert_eq!(imports(1), ["lib::helper"]);
+    }
+
+    #[test]
+    fn mistakes_in_dependencies() {
+        let lib = |files: &[(&str, &str)]| {
+            let mut all = vec![("app/Slab.toml", APP), ("app/src/main.slab", "import lib; fn main() {}")];
+            all.extend_from_slice(files);
+            let d = Dir::new("depmis", &all);
+            load_app(&d).err().unwrap_or_else(|| panic!("should fail: {files:?}"))
+        };
+        assert!(lib(&[]).contains("Slab.toml:4: the dependency `lib`: there is no folder"));
+        assert!(lib(&[("lib/src/main.slab", "")]).contains("has no Slab.toml, so it is not a slab project"));
+        assert!(lib(&[("lib/Slab.toml", "[project]\nname = \"lib\"\n")]).contains("expects the root module at"));
+        assert!(lib(&[("lib/Slab.toml", "[project]\nnme = \"lib\"\n"), ("lib/src/main.slab", "")]).contains("unknown key `nme`"));
+        let cycle = lib(&[("lib/Slab.toml", "[project]\nname = \"lib\"\n[dependencies]\nback = { path = \"../app\" }\n"), ("lib/src/main.slab", "")]);
+        assert!(cycle.contains("a cycle: app -> lib -> app"), "{cycle}");
+        let twice = lib(&[("lib/Slab.toml", "[project]\nname = \"lib\"\n[dependencies]\nshared = { path = \"../shared\" }\nagain = { path = \"../shared\" }\n"), ("lib/src/main.slab", ""), ("shared/Slab.toml", "[project]\nname = \"shared\"\n"), ("shared/src/main.slab", "")]);
+        assert!(twice.contains("which is already the dependency `lib::shared`") && twice.contains("not supported yet"), "{twice}");
+        // a module of the project with the name of a dependency
+        let e = lib(&[("app/src/lib.slab", ""), ("lib/Slab.toml", "[project]\nname = \"lib\"\n"), ("lib/src/main.slab", "")]);
+        assert!(e.contains("`lib` is a dependency, so the module `lib` next to `main.slab` is never used"), "{e}");
+        let e = lib(&[("app/src/main.slab", "import lib::no::such;"), ("lib/Slab.toml", "[project]\nname = \"lib\"\n"), ("lib/src/main.slab", "")]);
+        assert!(e.contains("cannot find module `lib::no::such`") && e.contains("the dependency `lib` has no file `no/such.slab`"), "{e}");
+        let e = lib(&[("app/src/main.slab", "import lib::main;"), ("lib/Slab.toml", "[project]\nname = \"lib\"\n"), ("lib/src/main.slab", "")]);
+        assert!(e.contains("is imported by the dependency's name: `import lib;`"), "{e}");
+    }
+
+    #[test]
+    fn the_language_server_goes_on_without_a_broken_dependency() {
+        let d = Dir::new("tolerant", &[("app/Slab.toml", APP), ("app/src/main.slab", "import lib::x; import util; fn main() {}"), ("app/src/util.slab", "")]);
+        let (p, diagnostics) = load_tolerant(&d.0.join("app/src/main.slab"), &Overlay::default()).expect("loads");
+        assert_eq!(names(&p), ["main", "util"]);
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0].message.contains("the dependency `lib` could not be loaded") && diagnostics[0].hint.as_deref().unwrap().contains("there is no folder"), "{:?}", diagnostics[0]);
+    }
+
+    #[test]
+    fn a_dependency_includes_files_from_its_own_folder() {
+        let d = Dir::new("depinc", &[("app/Slab.toml", APP), ("app/src/main.slab", "import lib; fn main() {}"), ("lib/Slab.toml", "[project]\nname = \"lib\"\n"), ("lib/src/main.slab", "pub global t: str = include_str!(\"data/t.txt\");"), ("lib/data/t.txt", "hi")]);
+        let p = load_app(&d).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(p.includes, [resolve(&d.0.join("lib")).join("data/t.txt")]);
+        let watched = included_files(&d.0.join("app"));
+        assert!(watched.contains(&resolve(&d.0.join("lib")).join("Slab.toml")) && watched.iter().any(|f| f.ends_with("lib/src/main.slab")), "{watched:?}");
     }
 }

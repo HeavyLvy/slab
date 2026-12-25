@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Objectives of modules other than `main` have the pack's namespace in front**: `objective points` in `maps/arena.slab` of the pack `my_game` was `maps__arena_points` and is now `my_game.maps__arena_points`, so two packs with a module of the same name no longer share it. slab's own code uses the new name; a raw command (`run_command` or a `/` line) that names the old one has to be changed, as does a tool outside slab that does. Objectives declared in `main.slab` keep their names.
+
 ### Projects
 
 - **Build commands**, like a `build.rs`: `command = ["tools/make.sh", "build/extra.zip"]` under `[build]` in `Slab.toml` runs a program in the project folder before `slab build` and `slab test` (never `slab check` or the editor). It gets `SLAB_MINECRAFT`, `SLAB_PROJECT` and `SLAB_OUT`. With `inputs = ["images"]` it runs again only when something there changed. `--no-build-command` skips it. See [Packs made by other programs](https://heavylvy.github.io/slab/guide/build-commands.html).
@@ -14,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - **Inlining**: small functions and functions called from one place are copied into their callers, which saves the call and copying the arguments. `optimize = "none"` under `[build]`, or `--optimize none`, turns it off. `#[inline]` and `#[inline(never)]` decide for one function. Packs now leave out functions that nothing calls any more, apart from entry points and `pub` functions without parameters. See [Inlining](docs/lang/codegen.md#inlining).
 - **Scenarios and `slab bench`**: a `#[scenario] fn` is real use of the pack, written like a test. `slab bench` measures each on a real Minecraft server, with the game's own clock, warm-up runs and the median of 10, saves the results and shows the change since the last run. See [Measuring real use](docs/guide/bench.md).
+- **Dependencies**: `lib = { path = "../lib" }` under `[dependencies]` compiles another slab project into the pack: `import lib::counter;`, with its names kept apart from yours, its `#[load]` run first and its cleanup in `_uninstall`. See [Using another slab project](docs/guide/dependencies.md).
 - **Files in the pack**: `global rom: list<int> = include_words!("data/kernel.bin");` puts a file of the project into the pack. `include_bytes!` gives one number per byte and `include_str!` text. Lists can have 4,194,304 numbers (16 MB); slab splits them over functions. See [Files in the pack](https://heavylvy.github.io/slab/guide/files.html).
 
 ### Fixed

@@ -161,17 +161,20 @@ fn load(entry: &Path) -> Result<Loaded, CompileError> {
 impl Loaded {
     /// Type-checks the code there is for `target`.
     fn check(&self, target: Target) -> Result<sema::Checked, CompileError> {
+        dependencies_cover(&self.project, target)?;
         let selected = versions::select(&self.project.modules, target);
         let mut lints = lint_warnings(&self.project, &lint_rules(&self.project_dir, self.manifest.as_ref()));
+        let mut in_dependencies = dependency_errors(&self.project);
         let (mut errors, mut warnings) = match sema::check_modules(&selected.inputs(&self.project.modules)) {
             Ok(mut checked) => {
-                let outside = outside(&self.project_dir, self.manifest.as_ref());
+                let outside = outside_of(&self.project);
                 let mut missing = ids::check(&checked.hir, target, outside.others());
                 missing.extend(commands::check(&checked.hir, target, &outside));
                 let (mut doubts, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(|d| d.severity == Severity::Warning);
                 checked.warnings.append(&mut doubts);
-                if selected.errors.is_empty() && missing.is_empty() {
+                if selected.errors.is_empty() && missing.is_empty() && in_dependencies.is_empty() {
                     checked.warnings.append(&mut lints);
+                    self.drop_dependency_warnings(&mut checked.warnings);
                     return Ok(checked);
                 }
                 (missing, checked.warnings)
@@ -180,9 +183,19 @@ impl Loaded {
         };
         selected.explain(&mut errors);
         errors.extend(selected.errors);
+        errors.append(&mut in_dependencies);
+        self.drop_dependency_warnings(&mut warnings);
         errors.sort_by_key(|d| (d.file, d.span.start));
         warnings.append(&mut lints);
         Err(CompileError::Source { sources: self.project.sources.clone(), errors, warnings })
+    }
+}
+
+impl Loaded {
+    /// Warnings about the code of a dependency are for its own build (`slab check` in its folder).
+    fn drop_dependency_warnings(&self, warnings: &mut Vec<Diagnostic>) {
+        let theirs: Vec<usize> = self.project.modules.iter().filter(|m| !m.std && m.package != 0).map(|m| m.file).collect();
+        warnings.retain(|d| !theirs.contains(&d.file));
     }
 }
 
@@ -217,6 +230,22 @@ fn outside(project_dir: &Path, manifest: Option<&Manifest>) -> commands::Outside
     }
 }
 
+/// What the project may use besides Minecraft itself: also the mods and packs (`uses`) and the
+/// commands its dependencies use.
+pub fn outside_of(project: &project::Project) -> commands::Outside {
+    let mut outside = outside(&project.packages[0].dir, project.packages[0].manifest.as_ref());
+    for m in project.packages.iter().skip(1).filter_map(|p| p.manifest.as_ref()) {
+        for (list, more) in [(&mut outside.uses, &m.uses), (&mut outside.commands, &m.commands)] {
+            for name in more {
+                if !list.contains(name) {
+                    list.push(name.clone());
+                }
+            }
+        }
+    }
+    outside
+}
+
 /// What the project may use besides Minecraft itself, for the language server.
 pub fn outside_for(root: &Path) -> commands::Outside {
     match project_manifest(root) {
@@ -225,9 +254,55 @@ pub fn outside_for(root: &Path) -> commands::Outside {
     }
 }
 
-/// The style warnings of the project's own modules (not the library's).
+/// The style warnings of the project's own modules (not the library's, nor its dependencies').
 pub fn lint_warnings(project: &project::Project, rules: &lint::Rules) -> Vec<Diagnostic> {
-    project.modules.iter().filter(|m| !m.std).flat_map(|m| lint::warnings(&m.program, m.file, rules)).collect()
+    project.modules.iter().filter(|m| !m.std && m.package == 0).flat_map(|m| lint::warnings(&m.program, m.file, rules)).collect()
+}
+
+/// Mistakes in the code of dependencies that only show once it is part of another pack: a
+/// command that names the dependency's own storage.
+pub fn dependency_errors(project: &project::Project) -> Vec<Diagnostic> {
+    let namespace = |p: &project::Package| p.manifest.as_ref().map_or_else(|| default_namespace(&p.dir), Manifest::namespace);
+    project.modules.iter().filter(|m| !m.std && m.package != 0).flat_map(|m| lint::dependency_storage(&m.program, m.file, &namespace(&project.packages[m.package]))).collect()
+}
+
+/// A dependency must be for the Minecraft version being built.
+fn dependencies_cover(project: &project::Project, target: Target) -> Result<(), CompileError> {
+    for p in project.packages.iter().skip(1) {
+        let versions = listed(p.manifest.as_ref()).map_err(CompileError::Io)?;
+        if !versions.contains(&target) {
+            let names: Vec<&str> = versions.iter().map(|t| t.name).collect();
+            return Err(CompileError::Io(format!(
+                "the dependency `{}` ({}) is for Minecraft {}, not {target}: its {} must list every version this project is built for",
+                p.prefix,
+                p.dir.display(),
+                names.join(", "),
+                manifest::FILE
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The modules (by number) that belong to a dependency, with what code generation needs to know
+/// about it: dependencies come before the projects that use them (in a walk that visits a
+/// package after its dependencies), and each has its own `task-budget`.
+fn dependency_modules(project: &project::Project) -> HashMap<usize, codegen::FromDependency> {
+    fn walk(project: &project::Project, at: usize, order: &mut Vec<usize>) {
+        for &(_, d) in &project.packages[at].deps {
+            walk(project, d, order);
+        }
+        order.push(at);
+    }
+    let mut order = Vec::new();
+    walk(project, 0, &mut order);
+    project
+        .modules
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.std && m.package != 0)
+        .map(|(i, m)| (i, codegen::FromDependency { order: order.iter().position(|&p| p == m.package).unwrap_or(0), task_budget: project.packages[m.package].manifest.as_ref().and_then(|x| x.task_budget) }))
+        .collect()
 }
 
 fn lint_rules(project_dir: &Path, manifest: Option<&Manifest>) -> lint::Rules {
@@ -399,9 +474,10 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
     let abort_on_unwrap = opts.abort_on_unwrap || manifest.as_ref().and_then(|m| m.abort_on_unwrap).unwrap_or(false);
     let pack_id = opts.pack_id.clone().or_else(|| manifest.as_ref().and_then(|m| m.pack_id.clone())).unwrap_or_else(|| format!("file/{namespace}"));
 
-    let command_limit = opts.command_limit.or(manifest.as_ref().and_then(|m| m.command_limit));
+    // the largest of the project's and its dependencies': their code runs in this pack too
+    let command_limit = opts.command_limit.or(project.packages.iter().filter_map(|p| p.manifest.as_ref()?.command_limit).max());
     let task_budget = opts.task_budget.or(manifest.as_ref().and_then(|m| m.task_budget)).unwrap_or(30_000);
-    let mut gen_opts = codegen::GenOptions { sources: &project.sources, abort_on_unwrap, pack_id, command_limit, task_budget, slice_costs: HashMap::new(), tests: opts.tests, scenarios: opts.scenarios, strict_default: opts.strict_commands.or(manifest.as_ref().and_then(|m| m.test_strict)).unwrap_or(false) };
+    let mut gen_opts = codegen::GenOptions { sources: &project.sources, abort_on_unwrap, pack_id, command_limit, task_budget, slice_costs: HashMap::new(), tests: opts.tests, scenarios: opts.scenarios, strict_default: opts.strict_commands.or(manifest.as_ref().and_then(|m| m.test_strict)).unwrap_or(false), dependencies: dependency_modules(project) };
     let level = opts.optimize.or(manifest.as_ref().and_then(|m| m.optimize)).unwrap_or_default();
     let generate_and_lower = |gen_opts: &codegen::GenOptions| -> Result<(crate::ir::Program, DataPack, lower::LowerInfo), CompileError> {
         let mut program = codegen::generate(&checked.hir, &namespace, &description, gen_opts).map_err(|errors| CompileError::Source { sources: project.sources.clone(), errors, warnings: checked.warnings.clone() })?;
@@ -1748,5 +1824,107 @@ fn boot() {
         let d = Dir::new("check", &[("main.slab", "import u; fn main() { u::f(); }"), ("u.slab", "pub fn f() {}")]);
         let c = check(&d.0).ok().unwrap();
         assert_eq!((c.modules, c.functions), (2, 2));
+    }
+
+    #[test]
+    fn objectives_of_modules_have_the_namespace_in_front() {
+        let c = build(&[("main.slab", "import maps::arena; objective kills = \"dummy\"; fn f() { arena::points[\"#a\"] = 1; kills[\"#a\"] = 2; }"), ("maps/arena.slab", "pub objective points = \"dummy\";")]);
+        let init = fn_text(&c, "t:_init");
+        assert!(init.contains("scoreboard objectives add kills dummy\n") && init.contains("scoreboard objectives add t.maps__arena_points dummy\n"), "{init}");
+        assert_eq!(fn_text(&c, "t:f"), "scoreboard players set #a t.maps__arena_points 1\nscoreboard players set #a kills 2\n");
+    }
+
+    /// The project `app`, which lists `lib = { path = "../lib" }` (and maybe more) in its Slab.toml.
+    fn app_with(files: &[(&str, &str)]) -> (Dir, Result<Compiled, String>) {
+        let d = Dir::new("deps", files);
+        let c = compile(&d.0.join("app"), &Options { tests: true, scenarios: true, ..Options::default() }).map_err(|e| e.render());
+        (d, c)
+    }
+
+    const APP: &str = "[project]\nname = \"app\"\n[dependencies]\nlib = { path = \"../lib\" }\n";
+
+    #[test]
+    fn a_dependency_is_compiled_into_the_pack_with_its_names_in_front() {
+        let (_d, c) = app_with(&[
+            ("app/Slab.toml", APP),
+            ("app/src/main.slab", "import lib; import lib::util as lu; import util; global total: int = 1; objective kills = \"dummy\";\n#[load] fn boot() { total = lib::started; }\nfn go() { lu::bump(); util::bump(); start lu::slow(3); }\n#[test] fn mine() {}\n#[scenario] fn mine_measured() {}"),
+            ("app/src/util.slab", "pub global count: int = 0; pub objective points = \"dummy\"; pub fn bump() { count += 1; points[\"#a\"] = 1; }"),
+            ("lib/Slab.toml", "[project]\nname = \"lib\"\n[build]\ntask-budget = 2000\ncommand-limit = 500000\n"),
+            ("lib/src/main.slab", "import util; pub global started: int = 0; global total: int = 5; objective kills = \"dummy\";\n#[load] fn setup() { started = 42; kills[\"#k\"] = 1; }\n#[tick] fn tick() { total += 1; }\npub fn unused() { util::bump(); }\n#[test] fn theirs() {}\n#[scenario] fn theirs_measured() {}"),
+            ("lib/src/util.slab", "pub global count: int = 0; pub objective points = \"dummy\"; pub fn bump() { count += 1; points[\"#a\"] = 1; }\npub task fn slow(n: int) { let mut i = 0; while i < n { i += 1; } }"),
+        ]);
+        let c = c.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(c.namespace, "app");
+        let init = fn_text(&c, "app:_init");
+        for objective in ["app", "kills", "app.util_points", "app.lib_kills", "app.lib__util_points"] {
+            assert!(init.contains(&format!("scoreboard objectives add {objective} dummy\n")), "{objective}: {init}");
+        }
+        for global in ["total", "lib__total", "util__count", "lib__util__count", "lib__started"] {
+            assert!(init.contains(&format!("score #g.{global} app ")), "{global}: {init}");
+        }
+        assert_eq!(fn_text(&c, "app:lib__util__bump"), "scoreboard players add #g.lib__util__count app 1\nscoreboard players set #a app.lib__util_points 1\n");
+        assert_eq!(fn_text(&c, "app:util__bump"), "scoreboard players add #g.util__count app 1\nscoreboard players set #a app.util_points 1\n");
+        // the library's #[load] runs first (here as entries of their own in the load tag, because
+        // of the command limit), and its #[tick] too
+        let files = c.pack.files().unwrap();
+        let load = String::from_utf8_lossy(&files["data/minecraft/tags/function/load.json"]).into_owned();
+        let at = |f: &str| load.find(&format!("\"app:{f}\"")).unwrap_or_else(|| panic!("{f}: {load}"));
+        assert!(at("_init") < at("lib__setup") && at("lib__setup") < at("boot"), "{load}");
+        assert!(String::from_utf8_lossy(&files["data/minecraft/tags/function/tick.json"]).contains("\"app:lib__tick\""));
+        // what nothing reaches is left out, and so are the library's tests and scenarios
+        assert!(c.pack.function(&ResourceLocation::parse("app:lib__unused").unwrap()).is_none());
+        assert_eq!(c.tests.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["mine", "mine_measured"]);
+        // the library's task keeps its budget; the pack takes the library's larger command limit
+        assert!(fn_text(&c, "app:lib__util__slow__step__run").contains("scoreboard players set #lib__util__slow__step__run.v_budget app 2000\n"));
+        assert!(c.pack.functions().any(|(_, f)| f.render().contains("max_command_sequence_length 500000")));
+    }
+
+    #[test]
+    fn settings_and_mistakes_of_dependencies() {
+        let lib = |toml: &str, main: &str| app_with(&[("app/Slab.toml", APP), ("app/src/main.slab", "import lib; fn f() { lib::f(); }"), ("lib/Slab.toml", toml), ("lib/src/main.slab", main)]).1;
+        let plain = "[project]\nname = \"lib\"\n";
+        assert!(lib(plain, "pub fn f() {}").is_ok());
+        // a dependency is for every version the project is built for
+        let e = lib("[project]\nname = \"lib\"\nminecraft = \"26.3\"\n", "pub fn f() {}").err().unwrap();
+        assert!(e.contains("the dependency `lib`") && e.contains("is for Minecraft 26.3, not 26.4"), "{e}");
+        // its own storage is not there once it is part of another pack
+        let e = lib(plain, "pub fn f() { run_command(\"data get storage lib:globals x\"); }").err().unwrap();
+        assert!(e.contains("names the storage `lib:..` of the dependency") && e.contains("main.slab:1:"), "{e}");
+        assert!(lib("[project]\nname = \"lib\"\n[lint]\nown-storage = \"off\"\n", "pub fn f() { run_command(\"data get storage lib:globals x\"); }").is_err(), "also when its own build is told not to warn");
+        // the mods it uses count for its code
+        assert!(lib(plain, "import game::*; pub fn f() { summon(\"create:thing\"); }").is_err());
+        assert!(lib("[project]\nname = \"lib\"\nuses = [\"create\"]\n", "import game::*; pub fn f() { summon(\"create:thing\"); }").is_ok());
+        // warnings about its code are for its own build, not for the project that uses it
+        let c = lib(plain, "pub fn f() { let badName = 1; }").unwrap();
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        // its build command does not run yet, so it is an error instead of a pack without what it makes
+        for build in ["command = [\"tools/make.sh\"]", "include-pack = [\"extra\"]"] {
+            let e = lib(&format!("[project]\nname = \"lib\"\n[build]\n{build}\n"), "pub fn f() {}").err().unwrap();
+            assert!(e.contains("the dependency `lib`") && e.contains("the build commands and packs of dependencies come in a later version"), "{e}");
+        }
+        let e = lib(plain, "pub fn f() { let badName = 1; let x: int = \"no\"; }").err().unwrap();
+        assert!(e.contains("mismatched types") && !e.contains("unused variable"), "{e}");
+    }
+
+    #[test]
+    fn a_dependency_of_a_dependency_is_its_own() {
+        let files = |app_main: &str| {
+            app_with(&[
+                ("app/Slab.toml", APP),
+                ("app/src/main.slab", app_main),
+                ("lib/Slab.toml", "[project]\nname = \"lib\"\n[dependencies]\ninner = { path = \"../inner\" }\n"),
+                ("lib/src/main.slab", "import inner; pub fn f() -> int { return inner::g(); }"),
+                ("inner/Slab.toml", "[project]\nname = \"inner\"\n"),
+                ("inner/src/main.slab", "pub global hits: int = 0; pub fn g() -> int { hits += 1; return hits; }"),
+            ])
+            .1
+        };
+        let c = files("import lib; fn go() { let x = lib::f(); }").unwrap_or_else(|e| panic!("{e}"));
+        assert!(fn_text(&c, "app:lib__inner__g").contains("#g.lib__inner__hits app"));
+        // only what the project lists itself can be named
+        assert!(files("import lib::inner; fn go() {}").err().unwrap().contains("`lib::inner` is a dependency of `lib`, not one of its modules"));
+        assert!(files("import lib::*; fn go() { inner::g(); }").err().unwrap().contains("cannot find module `inner`"));
+        assert!(files("import lib::{inner}; fn go() {}").err().unwrap().contains("has no item `inner`"));
+        assert!(files("import lib; fn go() { lib::inner::g(); }").is_err());
     }
 }

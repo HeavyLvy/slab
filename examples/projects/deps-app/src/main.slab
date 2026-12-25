@@ -1,0 +1,68 @@
+//! A project with a dependency: `lib` is examples/projects/deps-lib, listed under
+//! `[dependencies]` in Slab.toml and compiled into this pack. Both have a module `counter` and a
+//! global `total`, which stay apart. `slab test` runs the tests; `tools/verify_all.sh` also checks
+//! the names in the built pack with checks.json.
+import testing::*;
+import counter;
+import lib;
+import lib::counter as lib_counter;
+import lib::{add};
+
+/// The library has a global of the same name.
+global total: int = 1;
+/// What `lib::started` was when this pack's own `#[load]` ran.
+global saw_started: int = 0;
+
+#[load]
+fn boot() {
+    saw_started = lib::started;
+}
+
+/// Run by the checks in checks.json.
+fn fill() {
+    total += 5;
+    add(10);
+    counter::bump();
+    lib_counter::bump();
+    lib_counter::bump();
+    counter::points["#app"] = 3;
+    lib_counter::points["#lib"] = 4;
+}
+
+#[test]
+fn the_library_loads_first() {
+    assert_eq(lib::started, 42, "the library's #[load] ran");
+    assert_eq(saw_started, 42, "before the project's own #[load]");
+    assert_eq(lib::score["#lib"], 7, "and set its objective");
+}
+
+#[test]
+fn the_library_ticks() {
+    let before = lib::ticks;
+    wait(5);
+    assert_eq(lib::ticks - before, 5, "the library's #[tick] ran in each of five ticks");
+}
+
+#[test]
+fn same_names_stay_apart() {
+    assert_eq(total, 1, "the project's total");
+    assert_eq(lib::total, 100, "the library's total");
+    assert_eq(add(10), 110, "the library adds to its own total");
+    total += 1;
+    assert_eq(total, 2, "the project's total is still its own");
+    assert_eq(lib::total, 110, "and so is the library's");
+    assert_eq(counter::bump(), 1, "the project's counter");
+    assert_eq(lib_counter::bump(), 1, "the library's counter starts over");
+    assert_eq(counter::bump(), 2, "the project's counter goes on");
+    counter::points["#x"] = 3;
+    lib_counter::points["#x"] = 4;
+    assert_eq(counter::points["#x"], 3, "the project's objective");
+    assert_eq(lib_counter::points["#x"], 4, "the library's objective of the same name");
+}
+
+#[test]
+fn the_library_s_task_runs() {
+    start lib_counter::count_to(5);
+    wait(2);
+    assert_eq(lib_counter::count, 5, "the task counted to five");
+}

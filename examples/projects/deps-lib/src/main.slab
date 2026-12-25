@@ -1,0 +1,42 @@
+//! A small library. `examples/projects/deps-app` lists it under `[dependencies]` as `lib`, which
+//! compiles it into the app's pack: there its names start with `lib`, so they cannot clash with
+//! the app's. Its own tests run with `slab test` in this folder, never as part of the app.
+import testing::*;
+import counter;
+
+/// Set by the library's own `#[load]`.
+pub global started: int = 0;
+/// Counted by the library's own `#[tick]`.
+pub global ticks: int = 0;
+/// The app has a global of the same name.
+pub global total: int = 100;
+
+pub objective score = "dummy";
+
+#[load]
+fn setup() {
+    started = 42;
+    score["#lib"] = 7;
+}
+
+#[tick]
+fn count_ticks() {
+    ticks += 1;
+}
+
+/// Adds `n` to the library's `total`, and gives the new value.
+pub fn add(n: int) -> int {
+    total += n;
+    return total;
+}
+
+/// Nothing calls it, so it is left out of the app's pack.
+pub fn unused() -> int {
+    return counter::bump();
+}
+
+#[test]
+fn setup_ran() {
+    assert_eq(started, 42, "the library's #[load] ran");
+    assert_eq(score["#lib"], 7, "and set its objective");
+}

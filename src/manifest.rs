@@ -29,11 +29,15 @@
 //! timeout = 60                # seconds one test may take
 //! seed = 0                    # the world seed of the test server
 //! strict-commands = false     # true: tests fail when a command whose result they ignore fails
+//!
+//! [dependencies]
+//! lua = { path = "../slab-lua" }   # another slab project, compiled into this pack (docs/lang/modules.md)
 //! ```
 //!
 //! The source code lives in `src/`, and `src/main.slab` is the root module. Only the part of TOML
-//! this needs is read: `[tables]`, and `key = "text" | true | false | 123 | ["text", ..]` with `#` comments.
-//! Anything else (an unknown key, a list over several lines) is an error, so a typo cannot be silently ignored.
+//! this needs is read: `[tables]`, and `key = "text" | true | false | 123 | ["text", ..] | { key = value, .. }`
+//! with `#` comments. Anything else (an unknown key, a list over several lines) is an error, so a typo
+//! cannot be silently ignored.
 
 use std::path::{Path, PathBuf};
 
@@ -79,6 +83,19 @@ pub struct Manifest {
     pub test_seed: Option<i64>,
     /// `[test] strict-commands`: every test fails when a command whose result it ignores fails.
     pub test_strict: Option<bool>,
+    /// `[dependencies]`, in the order they are written.
+    pub dependencies: Vec<Dependency>,
+}
+
+/// One line of `[dependencies]`: `lua = { path = "../slab-lua" }`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dependency {
+    /// The name the code imports it by: `import lua::vm;`.
+    pub name: String,
+    /// Its project folder as written, from the folder of this `Slab.toml`.
+    pub path: String,
+    /// The line of `Slab.toml` it is on, for messages.
+    pub line: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +104,8 @@ enum Value {
     Bool(bool),
     Int(i64),
     List(Vec<String>),
+    /// `{ key = value, .. }` on one line.
+    Table(Vec<(String, Value)>),
 }
 
 impl Value {
@@ -96,6 +115,7 @@ impl Value {
             Value::Bool(_) => "true or false",
             Value::Int(_) => "a number",
             Value::List(_) => "a list",
+            Value::Table(_) => "a table",
         }
     }
 }
@@ -115,8 +135,11 @@ impl Manifest {
             if let Some(rest) = line.strip_prefix('[') {
                 let Some(t) = rest.strip_suffix(']') else { return Err(at("a table header ends with `]`".into())) };
                 let t = t.trim();
-                if !matches!(t, "project" | "build" | "lint" | "test") {
-                    return Err(at(format!("unknown table `[{t}]` (the tables are `[project]`, `[build]`, `[lint]` and `[test]`)")));
+                if let Some(name) = t.strip_prefix("dependencies.") {
+                    return Err(at(format!("write the dependency on one line under `[dependencies]`: `{name} = {{ path = \"..\" }}`")));
+                }
+                if !matches!(t, "project" | "build" | "dependencies" | "lint" | "test") {
+                    return Err(at(format!("unknown table `[{t}]` (the tables are `[project]`, `[build]`, `[dependencies]`, `[lint]` and `[test]`)")));
                 }
                 table = t.to_owned();
                 continue;
@@ -252,6 +275,13 @@ impl Manifest {
                         _ => return Err(at(format!("`own-storage` must be \"warn\" or \"off\", not \"{s}\""))),
                     });
                 }
+                ("dependencies", name) => {
+                    let dep = dependency(name, value, i + 1).map_err(at)?;
+                    if m.dependencies.iter().any(|d| d.name == dep.name) {
+                        return Err(at(format!("the dependency `{name}` is listed twice")));
+                    }
+                    m.dependencies.push(dep);
+                }
                 ("", _) => return Err(at(format!("`{key}` must be inside a table such as `[project]`"))),
                 (t, k) => return Err(at(format!("unknown key `{k}` in `[{t}]`"))),
             }
@@ -296,6 +326,43 @@ pub fn sanitize(name: &str) -> String {
     if ns.is_empty() { "slab".to_owned() } else { ns }
 }
 
+/// Reads the `{ path = .. }` of the dependency `name`.
+fn dependency(name: &str, value: Value, line: usize) -> Result<Dependency, String> {
+    let module_like = name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !module_like || crate::syntax::token::Kw::ALL.iter().any(|k| k.as_str() == name) {
+        return Err(format!("`{name}` cannot be the name of a dependency: the code imports it as `import {name}::..;`, so it must be a name like `lua` (lowercase letters, digits and `_`)"));
+    }
+    if name == "main" || crate::stdlib::MODULES.iter().any(|m| m.name.split("::").next() == Some(name)) {
+        return Err(format!("`{name}` cannot be the name of a dependency: `import {name}` already means {}", if name == "main" { "the root module" } else { "a module of the standard library" }));
+    }
+    let Value::Table(fields) = value else { return Err(format!("a dependency is a table such as `{name} = {{ path = \"../{name}\" }}`, not {}", value.kind())) };
+    let mut path = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "path" => {
+                let Value::Str(p) = value else { return Err(format!("`path` must be a string, not {}", value.kind())) };
+                if p.trim().is_empty() {
+                    return Err("`path` is empty: it is the folder of the dependency's `Slab.toml`, such as \"../lua\"".into());
+                }
+                path = Some(p);
+            }
+            "link" => match value {
+                Value::Str(s) if s == "static" => {}
+                Value::Str(s) if s == "dynamic" => {
+                    return Err(format!("`link = \"dynamic\"` (the dependency as a pack of its own) comes in a later version of slab; leave `link` out for now: `link = \"static\"`, the default, compiles `{name}` into this pack"));
+                }
+                other => return Err(format!("`link` is \"static\" (the default) or, in a later version, \"dynamic\", not {}", if let Value::Str(s) = &other { format!("\"{s}\"") } else { other.kind().to_owned() })),
+            },
+            "git" | "tag" | "branch" | "rev" => {
+                return Err(format!("dependencies from git (`{key}`) come in a later version of slab; for now, clone `{name}` next to this project and use `path`"));
+            }
+            other => return Err(format!("unknown key `{other}` in the dependency `{name}` (it takes `path` and `link`)")),
+        }
+    }
+    let Some(path) = path else { return Err(format!("the dependency `{name}` needs a `path`: `{name} = {{ path = \"../{name}\" }}`")) };
+    Ok(Dependency { name: name.to_owned(), path, line })
+}
+
 fn strip_comment(line: &str) -> &str {
     let mut in_str = false;
     let mut escaped = false;
@@ -314,12 +381,25 @@ fn strip_comment(line: &str) -> &str {
 }
 
 fn parse_value(v: &str) -> Result<Value, String> {
+    let (value, rest) = read_value(v, false)?;
+    if !rest.is_empty() {
+        let what = match value {
+            Value::Str(_) => "the string",
+            Value::List(_) => "the list",
+            Value::Table(_) => "the table",
+            _ => "the value",
+        };
+        return Err(format!("unexpected `{rest}` after {what}"));
+    }
+    Ok(value)
+}
+
+/// Reads the value at the start of `v`, and gives what follows it. Inside a table a bare value
+/// ends at `,` or `}`; elsewhere it is the whole rest of the line.
+fn read_value(v: &str, in_table: bool) -> Result<(Value, &str), String> {
     if v.starts_with('"') {
         let (text, rest) = parse_string(v)?;
-        if !rest.is_empty() {
-            return Err(format!("unexpected `{rest}` after the string"));
-        }
-        return Ok(Value::Str(text));
+        return Ok((Value::Str(text), rest));
     }
     if let Some(mut rest) = v.strip_prefix('[').map(str::trim) {
         let mut items = Vec::new();
@@ -335,14 +415,52 @@ fn parse_value(v: &str) -> Result<Value, String> {
                 None => return Err(format!("expected `,` or `]` in the list, found `{after}`")),
             };
         }
-        let after = rest[1..].trim();
-        return if after.is_empty() { Ok(Value::List(items)) } else { Err(format!("unexpected `{after}` after the list")) };
+        return Ok((Value::List(items), rest[1..].trim()));
     }
-    match v {
-        "true" => Ok(Value::Bool(true)),
-        "false" => Ok(Value::Bool(false)),
-        "" => Err("expected a value after `=`".into()),
-        _ => v.parse::<i64>().map(Value::Int).map_err(|_| format!("cannot read the value `{v}` (text goes in \"quotes\"; tables are not supported)")),
+    if let Some(rest) = v.strip_prefix('{') {
+        return read_table(rest.trim());
+    }
+    let end = if in_table { v.find([',', '}']).unwrap_or(v.len()) } else { v.len() };
+    let (word, rest) = (v[..end].trim(), &v[end..]);
+    let value = match word {
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        "" => return Err("expected a value after `=`".into()),
+        _ => word.parse::<i64>().map(Value::Int).map_err(|_| format!("cannot read the value `{word}` (text goes in \"quotes\")"))?,
+    };
+    Ok((value, rest))
+}
+
+/// Reads `key = value, ..}` (after the `{` of an inline table), and gives what follows the `}`.
+fn read_table(mut rest: &str) -> Result<(Value, &str), String> {
+    let mut fields: Vec<(String, Value)> = Vec::new();
+    loop {
+        if let Some(after) = rest.strip_prefix('}') {
+            return Ok((Value::Table(fields), after.trim()));
+        }
+        if rest.is_empty() {
+            return Err("the table is not closed (`{ .. }` must be on one line)".into());
+        }
+        let key_end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-')).unwrap_or(rest.len());
+        let key = &rest[..key_end];
+        if key.is_empty() {
+            return Err(format!("expected `key = value` in the table, found `{rest}`"));
+        }
+        let Some(after) = rest[key_end..].trim_start().strip_prefix('=') else { return Err(format!("expected `=` after `{key}` in the table")) };
+        if fields.iter().any(|(k, _)| k == key) {
+            return Err(format!("`{key}` is in the table twice"));
+        }
+        let (value, after) = read_value(after.trim(), true)?;
+        if matches!(value, Value::Table(_)) {
+            return Err(format!("`{key}` holds a table, and a table inside a table is not supported"));
+        }
+        fields.push((key.to_owned(), value));
+        let after = after.trim();
+        rest = match after.strip_prefix(',') {
+            Some(r) => r.trim(),
+            None if after.is_empty() || after.starts_with('}') => after,
+            None => return Err(format!("expected `,` or `}}` in the table, found `{after}`")),
+        };
     }
 }
 
@@ -466,5 +584,50 @@ mod tests {
             let e = err(bad);
             assert!(e.contains(why), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn reads_dependencies_as_inline_tables() {
+        let m = Manifest::parse("[project]\nname = \"app\"\n\n[dependencies]\nlua = { path = \"../slab-lua\" }  # the interpreter\nmy_lib={path=\"libs/a # b\",link=\"static\"}\nlast = { path = \"x\", }\n").unwrap();
+        let deps: Vec<(&str, &str, usize)> = m.dependencies.iter().map(|d| (d.name.as_str(), d.path.as_str(), d.line)).collect();
+        assert_eq!(deps, [("lua", "../slab-lua", 5), ("my_lib", "libs/a # b", 6), ("last", "x", 7)]);
+        assert!(Manifest::parse("[project]\nname = \"a\"\n[dependencies]\n").unwrap().dependencies.is_empty());
+        // a table is a value of its own kind everywhere else
+        assert!(Manifest::parse("[project]\nname = { path = \"x\" }\n").unwrap_err().contains("`name` must be a string, not a table"));
+    }
+
+    #[test]
+    fn dependency_mistakes_name_the_line() {
+        let dep = |v: &str| Manifest::parse(&format!("[project]\nname = \"a\"\n[dependencies]\n{v}\n")).unwrap_err();
+        for (bad, why) in [
+            ("lua = \"../lua\"", "a dependency is a table such as `lua = { path = \"../lua\" }`, not a string"),
+            ("lua = {}", "needs a `path`"),
+            ("lua = { path = \"\" }", "`path` is empty"),
+            ("lua = { path = 5 }", "`path` must be a string, not a number"),
+            ("lua = { path = \"x\", pth = \"y\" }", "unknown key `pth` in the dependency `lua`"),
+            ("lua = { path = \"x\", path = \"y\" }", "`path` is in the table twice"),
+            ("lua = { path = \"x\" link = \"static\" }", "expected `,` or `}`"),
+            ("lua = { path = \"x\"", "not closed"),
+            ("lua = { path = \"x\" } extra", "after the table"),
+            ("lua = { path = { a = 1 } }", "a table inside a table"),
+            ("lua = { = \"x\" }", "expected `key = value`"),
+            ("lua = { path \"x\" }", "expected `=` after `path`"),
+            ("lua = { path = \"x\", link = \"dynamic\" }", "comes in a later version of slab"),
+            ("lua = { path = \"x\", link = \"shared\" }", "`link` is \"static\" (the default)"),
+            ("lua = { git = \"https://example.com/lua\", tag = \"v1\" }", "dependencies from git (`git`) come in a later version"),
+            ("lua = { path = \"x\", tag = \"v1\" }", "dependencies from git (`tag`)"),
+            ("slab-lua = { path = \"x\" }", "cannot be the name of a dependency"),
+            ("Lua = { path = \"x\" }", "cannot be the name of a dependency"),
+            ("fn = { path = \"x\" }", "cannot be the name of a dependency"),
+            ("game = { path = \"x\" }", "a module of the standard library"),
+            ("main = { path = \"x\" }", "the root module"),
+            ("lua = { path = \"a\" }\nlua = { path = \"b\" }", "listed twice"),
+        ] {
+            let e = dep(bad);
+            let line = if why == "listed twice" { "Slab.toml:5" } else { "Slab.toml:4" };
+            assert!(e.contains(why) && e.contains(line), "{bad}: {e}");
+        }
+        assert!(Manifest::parse("[project]\nname = \"a\"\n[dependencies.lua]\npath = \"x\"\n").unwrap_err().contains("write the dependency on one line under `[dependencies]`: `lua = { path = \"..\" }`"));
+        assert!(Manifest::parse("[deps]\n").unwrap_err().contains("`[dependencies]`"));
     }
 }

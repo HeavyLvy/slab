@@ -48,6 +48,19 @@ pub struct GenOptions<'a> {
     pub scenarios: bool,
     /// Tests are strict about failed commands unless they say `lenient` (`slab test --strict-commands`).
     pub strict_default: bool,
+    /// The modules (by number) that come from a dependency (`[dependencies]`). Their functions are
+    /// only generated when something reaches them, and their tests never.
+    pub dependencies: HashMap<usize, FromDependency>,
+}
+
+/// What code generation needs to know about a module of a dependency.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FromDependency {
+    /// Where its `#[load]` and `#[tick]` functions go in the pack's lists: a dependency's come before
+    /// those of the project that uses it, which come last.
+    pub order: usize,
+    /// Its own `task-budget`, for its tasks (`None`: the project's).
+    pub task_budget: Option<i32>,
 }
 
 /// Translates a checked program. Errors are things the language accepts but the backend cannot
@@ -58,8 +71,11 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
     program.description = description.to_owned();
     program.objectives = g.objectives();
     program.globals = g.globals();
-    // functions of the standard library are only generated when something reaches them
-    let mut reached: Vec<bool> = hir.fns.iter().map(|f| !f.std && (!f.test || wanted(f, opts))).collect();
+    // functions of the standard library are only generated when something reaches them, and so are
+    // those of dependencies, apart from their entry points (`#[load]`, `#[tick]`, `#[every]`); a
+    // dependency's tests and scenarios never are
+    let from_dependency = |f: &h::FnDef| opts.dependencies.contains_key(&f.module);
+    let mut reached: Vec<bool> = hir.fns.iter().map(|f| !f.std && if from_dependency(f) { f.entry.is_some() && !f.test } else { !f.test || wanted(f, opts) }).collect();
     let mut work: Vec<usize> = (0..hir.fns.len()).filter(|&i| reached[i]).collect();
     while let Some(i) = work.pop() {
         let mut calls = Vec::new();
@@ -70,7 +86,7 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
             }
         }
     }
-    if opts.tests && hir.fns.iter().any(|f| f.test && is_strict(f, opts.strict_default)) {
+    if opts.tests && hir.fns.iter().any(|f| f.test && !from_dependency(f) && is_strict(f, opts.strict_default)) {
         let flag = unique(&mut g.used_globals, "_test_strict".to_owned());
         g.extra_globals.push(ir::Global { name: flag.clone(), kind: ir::Kind::Int, init: ir::Expr::Int(0) });
         for (name, on) in [("_test_strict_on", 1), ("_test_strict_off", 0)] {
@@ -78,11 +94,15 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
         }
         g.strict_flag = Some(flag);
     }
-    for i in (0..hir.fns.len()).filter(|&i| reached[i]) {
+    // dependencies first: the load and tick lists follow this order, so a library is set up before
+    // the code that uses it
+    let mut todo: Vec<usize> = (0..hir.fns.len()).filter(|&i| reached[i]).collect();
+    todo.sort_by_key(|&i| opts.dependencies.get(&hir.fns[i].module).map_or(usize::MAX, |d| d.order));
+    for i in todo {
         g.function(i, &mut program.functions);
     }
     if opts.tests || opts.scenarios {
-        for (i, f) in hir.fns.iter().enumerate().filter(|(_, f)| f.test && wanted(f, opts)) {
+        for (i, f) in hir.fns.iter().enumerate().filter(|(_, f)| f.test && wanted(f, opts) && !from_dependency(f)) {
             let module = &hir.modules[f.module];
             let shown = if module == "main" { f.name.clone() } else { format!("{module}::{}", f.name) };
             program.tests.push(ir::TestInfo { name: shown, function: g.fn_names[i].clone(), origin: (hir.files[f.module], f.span), strict_commands: is_strict(f, opts.strict_default), max_commands: f.test_opts.max_commands, scenario: f.test_opts.scenario });
@@ -229,6 +249,8 @@ struct Gen<'a> {
     limit_restore: Option<Command>,
     command_limit: Option<i32>,
     task_budget: i32,
+    /// The `task-budget` of the dependency a module belongs to, when it sets one.
+    module_budgets: HashMap<usize, i32>,
     slice_costs: HashMap<u32, u64>,
     next_slice: u32,
     /// While generating a `task fn`: the state machine being built (`codegen/task.rs`).
@@ -259,10 +281,11 @@ impl<'a> Gen<'a> {
         let fn_names = hir.fns.iter().map(|f| unique(&mut used_fns, format!("{}{}", module_prefix(&hir.modules[f.module]), sanitize(&f.name)))).collect();
         let mut used_globals = HashSet::new();
         let global_names = hir.globals.iter().map(|g| unique(&mut used_globals, format!("{}{}", module_prefix(&hir.modules[g.module]), sanitize(&g.name)))).collect();
+        // `<ns>.<module>_<name>`: the namespace keeps the objectives of two packs apart
         let objective_names = hir
             .objectives
             .iter()
-            .map(|o| if hir.modules[o.module] == "main" { o.name.clone() } else { format!("{}_{}", sanitize(&hir.modules[o.module]), o.name) })
+            .map(|o| if hir.modules[o.module] == "main" { o.name.clone() } else { format!("{namespace}.{}_{}", sanitize(&hir.modules[o.module]), o.name) })
             .collect();
         Gen {
             hir,
@@ -282,6 +305,7 @@ impl<'a> Gen<'a> {
             limit_restore: None,
             command_limit: opts.command_limit,
             task_budget: opts.task_budget,
+            module_budgets: opts.dependencies.iter().filter_map(|(&m, d)| Some((m, d.task_budget?))).collect(),
             slice_costs: opts.slice_costs.clone(),
             next_slice: 0,
             task: None,
@@ -330,6 +354,11 @@ impl<'a> Gen<'a> {
     fn hole(&mut self, holes: &mut Holes, e: &h::Expr) -> Hole {
         let v = self.expr(e);
         self.hole_ir(holes, v)
+    }
+
+    /// Commands the task `f` may use per tick: what its project or dependency says.
+    fn task_budget_of(&self, f: usize) -> i32 {
+        self.module_budgets.get(&self.hir.fns[f].module).copied().unwrap_or(self.task_budget)
     }
 
     /// The objective that holds entity ids.

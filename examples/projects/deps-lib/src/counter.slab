@@ -1,0 +1,18 @@
+//! The app has a module of the same name, with the same items.
+
+pub global count: int = 0;
+pub objective points = "dummy";
+
+pub fn bump() -> int {
+    count += 1;
+    return count;
+}
+
+/// A task with the library's own `task-budget`.
+pub task fn count_to(n: int) {
+    let mut i = 0;
+    while i < n {
+        count += 1;
+        i += 1;
+    }
+}
