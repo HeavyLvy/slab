@@ -13,6 +13,9 @@ minecraft = "26.4"               # optional; or a list: ["26.3", "26.4"]
 [build]
 abort-on-unwrap = false
 pack-id = "file/my_game"
+command = ["tools/make.sh", "build/extra.zip"]
+inputs = ["images", "tools"]
+include-pack = ["build/extra.zip"]
 task-budget = 30000
 command-limit = 1000000
 optimize = "normal"
@@ -46,6 +49,9 @@ strict-commands = false
 |---|---|
 | `abort-on-unwrap` | When `unwrap()`/`expect()` fails, besides telling the players, run `datapack disable` for the pack. Default `false`. |
 | `pack-id` | The pack that command disables. Default `file/<namespace>`. |
+| `command` | A program and its arguments, run in the project folder before each build, without a shell: `["tools/make.sh", "build/extra.zip"]`. `slab build` and `slab test` run it, `slab check` and the editor never do. See [Packs made by other programs](../guide/build-commands.md). |
+| `inputs` | Paths in the project. With them, `command` runs again only when a file under them changed, or a pack of `include-pack` is missing. Without them it runs on every build. |
+| `include-pack` | Data packs in the project, folders or zip files, whose files go into the pack. Function tags such as `load.json` are joined; any other file that is in two of them is an error. |
 | `task-budget` | Commands a [`task fn`](../lang/tasks.md) may use per tick before it waits for the next. 100 or more; default 30000. |
 | `command-limit` | Raise the game's `max_command_sequence_length` (65,536 by default) to this when the pack loads; `_uninstall` puts the old value back. See [Tasks](../lang/tasks.md) and [Projects and modules](../lang/modules.md). It is a rule of the whole world. |
 | `optimize` | `"normal"` (the default) copies small functions and functions called from one place into their callers ([inlining](../lang/codegen.md#inlining)). `"none"` leaves every call a call, which is easier to read in the generated pack. `--optimize` wins over it. |

@@ -3,6 +3,7 @@
 //! The compiler frontend never builds command strings itself. It lowers to the
 //! typed values in [`datapack`] and lets that module render, validate and write them.
 
+pub mod build_command;
 pub mod codegen;
 pub mod command_text;
 pub mod commands;

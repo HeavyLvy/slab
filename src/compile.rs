@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::build_command;
 use crate::codegen;
 use crate::commands;
 use crate::ids;
@@ -327,12 +328,66 @@ fn with_commas(n: u64) -> String {
 /// line, then `Slab.toml`.
 pub fn compile(entry: &Path, opts: &Options) -> Result<Compiled, CompileError> {
     let loaded = load(entry)?;
-    let target = match &opts.minecraft {
-        Some(v) => Target::parse(v).map_err(CompileError::Io)?,
-        None => listed(loaded.manifest.as_ref()).map_err(CompileError::Io)?.last().copied().unwrap_or_default(),
-    };
+    let target = chosen_target(opts, loaded.manifest.as_ref())?;
     let checked = loaded.check(target)?;
     generate(&loaded, checked, target, opts)
+}
+
+/// The version to build for: `--minecraft`, else the newest one `Slab.toml` lists.
+fn chosen_target(opts: &Options, manifest: Option<&Manifest>) -> Result<Target, CompileError> {
+    match &opts.minecraft {
+        Some(v) => Target::parse(v).map_err(CompileError::Io),
+        None => Ok(listed(manifest).map_err(CompileError::Io)?.last().copied().unwrap_or_default()),
+    }
+}
+
+/// `<project>/build`, and `<project>/build/26.4` in a project for several versions.
+fn build_dir(project_dir: &Path, manifest: Option<&Manifest>, target: Target) -> std::path::PathBuf {
+    let mut dir = project_dir.join("build");
+    if manifest.is_some_and(|m| m.minecraft.len() > 1) {
+        dir.push(target.name);
+    }
+    dir
+}
+
+/// What `slab build`, `slab test` and `slab bench` make: runs the `command` of `[build]` in
+/// `Slab.toml` when it is due (not with `skip_command`, which is `--no-build-command`), compiles,
+/// and merges the packs of `include-pack` into the result. [`compile`] and [`check`], which the
+/// language server and `slab check` use, never run a command.
+pub fn build(entry: &Path, opts: &Options, skip_command: bool) -> Result<Compiled, CompileError> {
+    // first, because what the command makes can be source code or a file of `include_bytes!`
+    if !skip_command {
+        run_build_command(entry, opts)?;
+    }
+    let mut compiled = compile(entry, opts)?;
+    let Some(m) = build_manifest(entry)? else { return Ok(compiled) };
+    for path in &m.include_pack {
+        let pack = build_command::read_pack(&compiled.project_dir, path).map_err(|e| {
+            let skipped = if skip_command && m.build_command.is_some() { " (the build command, which may make it, did not run: --no-build-command)" } else { "" };
+            CompileError::Io(format!("{e}{skipped}"))
+        })?;
+        compiled.pack.include(pack).map_err(CompileError::Io)?;
+    }
+    Ok(compiled)
+}
+
+/// Runs the `command` of `[build]` for the version `opts` builds, when it is due. True when it ran.
+/// [`build`] does this first; `slab build --watch` does it on its own, before it notes the files.
+pub fn run_build_command(entry: &Path, opts: &Options) -> Result<bool, CompileError> {
+    let Some(m) = build_manifest(entry)? else { return Ok(false) };
+    let Some(argv) = m.build_command.as_deref() else { return Ok(false) };
+    let project_dir = project::project_dir(project::find_root_file(entry).map_err(CompileError::Io)?.parent().unwrap_or(Path::new(".")));
+    let target = chosen_target(opts, Some(&m))?;
+    let cmd = build_command::BuildCommand { argv, inputs: m.build_inputs.as_deref(), include_pack: &m.include_pack };
+    let place = build_command::Place { project_dir: &project_dir, build_dir: &build_dir(&project_dir, Some(&m), target), target };
+    build_command::run_if_due(&cmd, &place).map_err(CompileError::Io)
+}
+
+/// The `Slab.toml` of the project at `entry`, when it has a `command` or `include-pack` under `[build]`.
+fn build_manifest(entry: &Path) -> Result<Option<Manifest>, CompileError> {
+    let root_file = project::find_root_file(entry).map_err(CompileError::Io)?;
+    let (_, manifest) = project_manifest(root_file.parent().unwrap_or(Path::new(".")))?;
+    Ok(manifest.filter(|m| m.build_command.is_some() || !m.include_pack.is_empty()))
 }
 
 fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Options) -> Result<Compiled, CompileError> {
@@ -394,10 +449,7 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
             Some(TestCase { name: t.name.clone(), function, at, strict_commands: t.strict_commands, max_commands: t.max_commands, scenario: t.scenario })
         })
         .collect();
-    let mut build_dir = project_dir.join("build");
-    if manifest.as_ref().is_some_and(|m| m.minecraft.len() > 1) {
-        build_dir.push(target.name);
-    }
+    let build_dir = build_dir(project_dir, manifest.as_ref(), target);
     Ok(Compiled { pack, namespace, project_dir: project_dir.clone(), target, build_dir, warnings, sources: project.sources.clone(), tests })
 }
 

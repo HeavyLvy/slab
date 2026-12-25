@@ -1,6 +1,6 @@
 # Plan: dependencies and build commands
 
-Status: **not started.**
+Status: **build commands done** (`[build] command`, `inputs`, `include-pack`; see [Packs made by other programs](../guide/build-commands.md)). Dependencies: not started.
 
 Each step is its own pull request, tested on a real server of every version.
 
@@ -26,6 +26,8 @@ Steps:
 4. A registry.
 
 ## Build commands
+
+Status: **done**, except the build commands of dependencies (they need dependencies). It runs for each Minecraft version that is built; `slab bench` is to run it through `compile::build` too.
 
 Like Cargo's `build.rs`: a program that runs before the build and makes files for the pack, such as slab-linux's turbo pack.
 

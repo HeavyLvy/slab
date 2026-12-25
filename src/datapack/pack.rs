@@ -11,6 +11,7 @@ use super::command::{CallArgs, FunctionCall, FunctionRef};
 use super::dialect::write_for;
 use super::error::{Check, Error, Result, bail};
 use super::function::{Function, Line};
+use super::include::{Added, IncludedPack, merge};
 use super::json::Json;
 use super::names::{IdOrTag, ResourceLocation};
 use super::target::Target;
@@ -130,6 +131,20 @@ pub struct DataPack {
     tags: BTreeMap<(String, ResourceLocation), Tag>,
     /// registry folder (`predicate`, `advancement`, ...) + id -> JSON file
     resources: BTreeMap<(String, ResourceLocation), Json>,
+    /// Other packs whose files are merged into this one (`include.rs`).
+    included: Vec<IncludedPack>,
+}
+
+fn function_path(id: &ResourceLocation) -> String {
+    format!("data/{}/function/{}.mcfunction", id.namespace(), id.path())
+}
+
+fn tag_path(registry: &str, id: &ResourceLocation) -> String {
+    format!("data/{}/tags/{registry}/{}.json", id.namespace(), id.path())
+}
+
+fn resource_path(registry: &str, id: &ResourceLocation) -> String {
+    format!("data/{}/{registry}/{}.json", id.namespace(), id.path())
 }
 
 fn check_registry(registry: &str) -> Result<()> {
@@ -143,7 +158,7 @@ fn check_registry(registry: &str) -> Result<()> {
 
 impl DataPack {
     pub fn new(description: impl Into<String>) -> Self {
-        DataPack { description: description.into(), target: Target::default(), functions: BTreeMap::new(), tags: BTreeMap::new(), resources: BTreeMap::new() }
+        DataPack { description: description.into(), target: Target::default(), functions: BTreeMap::new(), tags: BTreeMap::new(), resources: BTreeMap::new(), included: Vec::new() }
     }
 
     pub fn description(&self) -> &str {
@@ -221,6 +236,41 @@ impl DataPack {
         }
         self.resources.insert(key, json);
         Ok(())
+    }
+
+    /// Merges the files of another pack into this one (`include.rs` has the rules). Fails, and leaves
+    /// the pack as it was, when a file other than a function tag is already there.
+    pub fn include(&mut self, pack: IncludedPack) -> std::result::Result<(), String> {
+        self.included.push(pack);
+        let checked = merge(&self.own_paths(), &|id| self.own_function_tag(id), &self.included).map(|_| ());
+        if checked.is_err() {
+            self.included.pop();
+        }
+        checked
+    }
+
+    /// The packs merged into this one, in order.
+    pub fn included(&self) -> &[IncludedPack] {
+        &self.included
+    }
+
+    fn own_function_tag(&self, id: &ResourceLocation) -> Option<Tag> {
+        self.tags.get(&("function".to_owned(), id.clone())).cloned()
+    }
+
+    /// The paths of the files the pack itself has, with what each one is, for messages.
+    fn own_paths(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for id in self.functions.keys() {
+            out.insert(function_path(id), format!("function {id}"));
+        }
+        for (registry, id) in self.tags.keys() {
+            out.insert(tag_path(registry, id), format!("{registry} tag #{id}"));
+        }
+        for (registry, id) in self.resources.keys() {
+            out.insert(resource_path(registry, id), format!("{registry} {id}"));
+        }
+        out
     }
 
     /// Checks every command and the references between functions and tags.
@@ -338,13 +388,23 @@ impl DataPack {
         let mcmeta = Json::object([("pack", Json::object(about))]);
         files.insert("pack.mcmeta".to_owned(), mcmeta.pretty().into_bytes());
         for (id, f) in &self.functions {
-            files.insert(format!("data/{}/function/{}.mcfunction", id.namespace(), id.path()), f.render().into_bytes());
+            files.insert(function_path(id), f.render().into_bytes());
         }
         for ((registry, id), tag) in &self.tags {
-            files.insert(format!("data/{}/tags/{registry}/{}.json", id.namespace(), id.path()), tag.to_json().pretty().into_bytes());
+            files.insert(tag_path(registry, id), tag.to_json().pretty().into_bytes());
         }
         for ((registry, id), json) in &self.resources {
-            files.insert(format!("data/{}/{registry}/{}.json", id.namespace(), id.path()), json.pretty().into_bytes());
+            files.insert(resource_path(registry, id), json.pretty().into_bytes());
+        }
+        if !self.included.is_empty() {
+            let added = merge(&self.own_paths(), &|id| self.own_function_tag(id), &self.included).map_err(|message| BuildError::Invalid(vec![Diagnostic { location: "include-pack".to_owned(), message }]))?;
+            for (path, what) in added {
+                let bytes = match what {
+                    Added::File(bytes) => bytes.to_vec(),
+                    Added::Tag(tag) => tag.to_json().pretty().into_bytes(),
+                };
+                files.insert(path.to_owned(), bytes);
+            }
         }
         Ok(files)
     }
@@ -517,6 +577,27 @@ mod tests {
         assert!(build(vec![set("two\nlines")]).unwrap_err().contains("Minecraft 1.21.1 cannot have a line break"));
         let joined = Command::Data(Data::Modify { target: DataTarget::Storage(rl("t:s")), path: NbtPath::new().key("a"), op: ModifyOp::Set, source: ModifySource::Template(vec![TemplatePart::Lit("$(b)".into()), TemplatePart::Hole(Hole(0))]) });
         assert!(build(vec![joined]).unwrap_err().contains("would read the `$(` of a string as a placeholder"));
+    }
+
+    #[test]
+    fn included_packs_are_merged() {
+        let mut p = simple();
+        let meta = ("pack.mcmeta".to_owned(), br#"{"pack": {"description": "other", "pack_format": 1}}"#.to_vec());
+        let file = |path: &str, text: &str| (path.to_owned(), text.as_bytes().to_vec());
+        let other = IncludedPack::new("build/other.zip", [meta.clone(), file("data/o/function/go.mcfunction", "say o"), file("data/minecraft/tags/function/load.json", r#"{"values":["o:go"]}"#)]).unwrap();
+        p.include(other).unwrap();
+        // a second pack with a file that is there already is refused, and the pack stays as it was
+        let clash = IncludedPack::new("build/again", [meta, file("data/t/function/load.mcfunction", "say again")]).unwrap();
+        let e = p.include(clash).unwrap_err();
+        assert!(e.contains("`data/t/function/load.mcfunction` is in the pack slab built (function t:load) and in `build/again`"), "{e}");
+        assert_eq!(p.included().len(), 1);
+        let files = p.files().unwrap();
+        assert_eq!(String::from_utf8_lossy(&files["data/minecraft/tags/function/load.json"]), "{\n  \"values\": [\n    \"t:load\",\n    \"o:go\"\n  ]\n}\n");
+        assert_eq!(files["data/o/function/go.mcfunction"], b"say o");
+        assert!(String::from_utf8_lossy(&files["pack.mcmeta"]).contains("\"description\": \"test\""));
+        // a function added after the include that has the same path is caught when writing
+        p.add_function(rl("o:go"), Function::new()).unwrap();
+        assert!(matches!(p.files(), Err(BuildError::Invalid(d)) if d[0].message.contains("`data/o/function/go.mcfunction` is in the pack slab built")));
     }
 
     #[test]

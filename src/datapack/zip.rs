@@ -29,9 +29,14 @@ fn u32le(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+fn u64le(out: &mut Vec<u8>, v: u64) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
 /// Entries are written in map (sorted) order with a fixed 1980-01-01 timestamp, so the same
-/// pack always produces the same bytes. Panics if a size or the entry count exceeds the
-/// classic (non-zip64) limits, which a data pack won't reach.
+/// pack always produces the same bytes. More than 65,535 files (a pack with another one merged
+/// into it can have that many) get the zip64 end records, which Java reads. Panics if a file or
+/// the whole archive is over 4 GB, which a data pack won't reach.
 pub fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
     const FLAG_UTF8: u16 = 1 << 11;
     const DOS_TIME: u16 = 0;
@@ -83,8 +88,26 @@ pub fn write_zip(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
 
     let cd_offset = u32::try_from(out.len()).expect("zip too large");
     let cd_size = u32::try_from(central.len()).expect("zip too large");
-    let count = u16::try_from(files.len()).expect("too many files for zip");
+    let count = u16::try_from(files.len()).unwrap_or(u16::MAX);
     out.extend_from_slice(&central);
+    if count == u16::MAX {
+        // the zip64 end record, then the locator that points to it (APPNOTE 4.3.14 and 4.3.15)
+        let record = u64::from(cd_offset) + u64::from(cd_size);
+        u32le(&mut out, 0x0606_4b50);
+        u64le(&mut out, 44); // the size of the rest of the record
+        u16le(&mut out, 45); // version made by
+        u16le(&mut out, 45); // version needed
+        u32le(&mut out, 0);
+        u32le(&mut out, 0);
+        u64le(&mut out, files.len() as u64);
+        u64le(&mut out, files.len() as u64);
+        u64le(&mut out, cd_size.into());
+        u64le(&mut out, cd_offset.into());
+        u32le(&mut out, 0x0706_4b50);
+        u32le(&mut out, 0);
+        u64le(&mut out, record);
+        u32le(&mut out, 1);
+    }
     u32le(&mut out, 0x0605_4b50);
     u16le(&mut out, 0);
     u16le(&mut out, 0);

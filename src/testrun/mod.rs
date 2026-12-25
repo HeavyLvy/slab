@@ -67,6 +67,8 @@ pub struct Options {
     pub port: Option<u16>,
     /// The optimization level of the pack (`--optimize`; default: `Slab.toml`, else normal).
     pub optimize: Option<crate::optimize::Level>,
+    /// Do not run the `[build]` command (`--no-build-command`).
+    pub no_build_command: bool,
 }
 
 /// What one run of a test or a scenario gave.
@@ -222,7 +224,8 @@ fn sprint_time(line: &str, ticks: u32) -> Option<Sprint> {
 
 /// Builds the project's tests and runs them. `Ok(true)` when every test passed.
 pub fn run(opts: &Options) -> Result<bool, String> {
-    let compiled = compile::compile(&opts.path, &BuildOptions { tests: true, minecraft: opts.minecraft.clone(), strict_commands: opts.strict_commands.then_some(true), optimize: opts.optimize, ..BuildOptions::default() }).map_err(|e| render_error(&e))?;
+    let build = BuildOptions { tests: true, minecraft: opts.minecraft.clone(), strict_commands: opts.strict_commands.then_some(true), optimize: opts.optimize, ..BuildOptions::default() };
+    let compiled = compile::build(&opts.path, &build, opts.no_build_command).map_err(|e| render_error(&e))?;
     for w in &compiled.warnings {
         eprintln!("{}", compiled.sources.render(w));
     }

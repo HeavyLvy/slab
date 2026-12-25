@@ -1,4 +1,6 @@
-//! Reads zip files, for the jars of mods (`mods.rs`): the list of files, and the contents of one.
+//! Reads zip files, for the jars of mods (`mods.rs`) and the packs of `include-pack` (`build_command.rs`):
+//! the list of files, and the contents of one. Stored and deflated files, and the zip64 records that
+//! an archive of more than 65,535 files has.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -47,12 +49,22 @@ impl Archive {
         let tail_at = len.saturating_sub(22 + 0xFFFF);
         let tail = a.bytes(tail_at, len - tail_at)?;
         let end = (0..tail.len().saturating_sub(21)).rev().find(|&i| tail[i..].starts_with(b"PK\x05\x06")).ok_or("not a zip file")?;
-        let count = u16_at(&tail, end + 10)?;
-        let (size, start) = (u32_at(&tail, end + 12)?, u32_at(&tail, end + 16)?);
-        if start == u32::MAX {
-            return Err("zip files over 4 GB are not supported".to_owned());
+        let mut count = u64::from(u16_at(&tail, end + 10)?);
+        let (mut size, mut start) = (u64::from(u32_at(&tail, end + 12)?), u64::from(u32_at(&tail, end + 16)?));
+        // with more than 65,535 files (or over 4 GB) the real numbers are in a zip64 record, which
+        // a locator just before this record points to
+        if count == 0xFFFF || size == 0xFFFF_FFFF || start == 0xFFFF_FFFF {
+            if let Some(locator) = end.checked_sub(20).filter(|&l| u32_at(&tail, l).ok() == Some(0x0706_4B50)) {
+                let record = a.bytes(u64_at(&tail, locator + 8)?, 56)?;
+                if u32_at(&record, 0)? != 0x0606_4B50 {
+                    return Err("the zip64 record is broken".to_owned());
+                }
+                (count, size, start) = (u64_at(&record, 32)?, u64_at(&record, 40)?, u64_at(&record, 48)?);
+            } else if size == 0xFFFF_FFFF || start == 0xFFFF_FFFF {
+                return Err("the zip64 record is missing".to_owned());
+            }
         }
-        let list = a.bytes(start.into(), size.into())?;
+        let list = a.bytes(start, size)?;
         let mut at = 0;
         for _ in 0..count {
             if u32_at(&list, at)? != 0x0201_4B50 {
@@ -60,13 +72,16 @@ impl Archive {
             }
             let (name, extra, comment) = (u16_at(&list, at + 28)? as usize, u16_at(&list, at + 30)? as usize, u16_at(&list, at + 32)? as usize);
             let bytes = list.get(at + 46..at + 46 + name).ok_or("the list of files is broken")?;
-            a.entries.push(Entry {
+            let mut entry = Entry {
                 name: String::from_utf8_lossy(bytes).into_owned(),
                 method: u16_at(&list, at + 10)?,
                 packed: u32_at(&list, at + 20)?.into(),
                 size: u32_at(&list, at + 24)?.into(),
                 at: u32_at(&list, at + 42)?.into(),
-            });
+            };
+            let extras = list.get(at + 46 + name..at + 46 + name + extra).ok_or("the list of files is broken")?;
+            entry.read_zip64(extras)?;
+            a.entries.push(entry);
             at += 46 + name + extra + comment;
         }
         Ok(a)
@@ -97,9 +112,39 @@ impl Archive {
                 f.take(len).read_to_end(&mut out).map_err(|e| e.to_string())?;
                 if out.len() as u64 == len { Ok(out) } else { Err("the file ends too early".to_owned()) }
             }
-            Source::Memory(b) => b.get(at as usize..(at + len) as usize).map(<[u8]>::to_vec).ok_or_else(|| "the file ends too early".to_owned()),
+            Source::Memory(b) => at.checked_add(len).and_then(|end| b.get(usize::try_from(at).ok()?..usize::try_from(end).ok()?)).map(<[u8]>::to_vec).ok_or_else(|| "the file ends too early".to_owned()),
         }
     }
+}
+
+impl Entry {
+    /// A size or place of 0xFFFFFFFF means that the real one is in the zip64 field of the extras.
+    fn read_zip64(&mut self, mut extras: &[u8]) -> Result<(), String> {
+        let wanted = [self.size, self.packed, self.at].iter().filter(|&&v| v == 0xFFFF_FFFF).count();
+        if wanted == 0 {
+            return Ok(());
+        }
+        while extras.len() >= 4 {
+            let (id, len) = (u16_at(extras, 0)?, u16_at(extras, 2)? as usize);
+            let field = extras.get(4..4 + len).ok_or("the list of files is broken")?;
+            if id == 1 {
+                let mut next = 0;
+                for v in [&mut self.size, &mut self.packed, &mut self.at] {
+                    if *v == 0xFFFF_FFFF {
+                        *v = u64_at(field, next)?;
+                        next += 8;
+                    }
+                }
+                return Ok(());
+            }
+            extras = &extras[4 + len..];
+        }
+        Err(format!("`{}` has no zip64 field", self.name))
+    }
+}
+
+fn u64_at(b: &[u8], at: usize) -> Result<u64, String> {
+    b.get(at..at + 8).map(|x| u64::from_le_bytes(x.try_into().expect("8 bytes"))).ok_or_else(|| "the file ends too early".to_owned())
 }
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16, String> {
@@ -281,5 +326,35 @@ mod tests {
         assert_eq!(a.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a.txt", "dir/b.json"]);
         assert_eq!(a.contents(0).unwrap(), b"hello");
         assert!(Archive::from_bytes(b"not a zip".to_vec()).is_err());
+    }
+
+    #[test]
+    fn reads_archives_of_more_than_65535_files() {
+        let files: std::collections::BTreeMap<String, Vec<u8>> = (0..70_000).map(|i| (format!("f/{i}"), i.to_string().into_bytes())).collect();
+        let zip = crate::datapack::zip_bytes(&files);
+        let mut a = Archive::from_bytes(zip).unwrap();
+        assert_eq!(a.entries.len(), 70_000);
+        let last = a.entries.iter().position(|e| e.name == "f/69999").unwrap();
+        assert_eq!(a.contents(last).unwrap(), b"69999");
+    }
+
+    #[test]
+    fn reads_zip64_fields_of_a_file() {
+        // made by Info-ZIP's `zip -fz` (3.0): the size is in the zip64 field of the extras, and the
+        // place of the list in a zip64 record
+        let zip = [
+            0x50, 0x4B, 0x03, 0x04, 0x2D, 0x00, 0x00, 0x00, 0x00, 0x00, 0xD7, 0xB0, 0x98, 0x5D, 0x86, 0xA6, 0x10, 0x36, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x05, 0x00, 0x30, 0x00, 0x61, 0x2E,
+            0x74, 0x78, 0x74, 0x55, 0x54, 0x09, 0x00, 0x03, 0xE6, 0xF9, 0x2D, 0x6B, 0xE6, 0xF9, 0x2D, 0x6B, 0x75, 0x78, 0x0B, 0x00, 0x01, 0x04, 0xE8, 0x03, 0x00, 0x00, 0x04, 0xE8, 0x03, 0x00, 0x00, 0x01,
+            0x00, 0x10, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x68, 0x65, 0x6C, 0x6C, 0x6F, 0x50, 0x4B, 0x01, 0x02, 0x1E, 0x03, 0x2D, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0xD7, 0xB0, 0x98, 0x5D, 0x86, 0xA6, 0x10, 0x36, 0x05, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x05, 0x00, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0xB4, 0x81, 0x00, 0x00, 0x00, 0x00, 0x61, 0x2E, 0x74, 0x78, 0x74, 0x55, 0x54, 0x05, 0x00, 0x03, 0xE6, 0xF9, 0x2D, 0x6B, 0x75, 0x78, 0x0B, 0x00, 0x01, 0x04, 0xE8, 0x03, 0x00, 0x00, 0x04, 0xE8,
+            0x03, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x4B, 0x06, 0x06, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1E, 0x03, 0x2D, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x57, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x58,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x4B, 0x06, 0x07, 0x00, 0x00, 0x00, 0x00, 0xAF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x50, 0x4B, 0x05, 0x06, 0x00,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x57, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00,
+        ];
+        let mut a = Archive::from_bytes(zip.to_vec()).unwrap();
+        assert_eq!(a.entries[0].name, "a.txt");
+        assert_eq!(a.contents(0).unwrap(), b"hello");
     }
 }
