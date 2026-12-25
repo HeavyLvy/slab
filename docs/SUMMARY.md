@@ -38,6 +38,8 @@
 - [The intermediate representation](lang/ir.md)
 - [Memory and cleanup](lang/memory.md)
 - [Plan: versions, checked commands, faster branches](lang/plan-versions.md)
+- [Plan: faster packs (inlining, slab bench, PGO)](lang/plan-optimize.md)
+- [Plan: dependencies and build commands](lang/plan-packages.md)
 
 # Minecraft notes
 
