@@ -271,7 +271,8 @@ fn a_project_for_several_versions() {
         let o = slab(&a);
         (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
     };
-    let boot = |v: &str| fs::read_to_string(dir.join(format!("build/{v}/t/data/t/function/boot__run.mcfunction"))).unwrap_or_default();
+    // the body of `boot` (copied into it, or in `boot__run` when it is not)
+    let boot = |v: &str| ["boot", "boot__run"].iter().map(|f| fs::read_to_string(dir.join(format!("build/{v}/t/data/t/function/{f}.mcfunction"))).unwrap_or_default()).collect::<String>();
 
     // the newest of the list, however it is ordered
     let (code, out, err) = run(&["build"]);

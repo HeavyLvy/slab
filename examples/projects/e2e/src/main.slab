@@ -3,6 +3,7 @@
 import std::*;
 import game::*;
 import mathx;
+import inlining;
 import maps::arena;
 import mathx::{Pair, square};
 import reuse::{reuse_bump, reuse_count_into, reuse_inc, reuse_markers, reuse_scope, reuse_tag, reuse_tagged};
@@ -10,6 +11,14 @@ import reuse::{reuse_bump, reuse_count_into, reuse_inc, reuse_markers, reuse_sco
 objective pts = "dummy";
 
 global r_fib: int = 0;
+global r_inl_chain: int = 0;
+global r_inl_count_up: int = 0;
+global r_inl_keeps: int = 0;
+global r_inl_struct: int = 0;
+global r_inl_list: int = 0;
+global r_inl_forced: int = 0;
+global r_inl_early: int = 0;
+global r_inl_down: int = 0;
 global r_clamp_hi: int = 0;
 global r_clamp_lo: int = 0;
 global r_loop_break: int = 0;
@@ -238,6 +247,22 @@ fn run_all() {
     names = [];
 
     r_fib = mathx::fib(10);
+
+    r_inl_chain = inlining::chain(4);
+
+    r_inl_count_up = inlining::count_up(6);
+
+    r_inl_keeps = inlining::keeps_the_argument();
+
+    r_inl_struct = inlining::struct_argument();
+
+    r_inl_list = inlining::list_argument();
+
+    r_inl_forced = inlining::forced_twice();
+
+    r_inl_early = inlining::early_inside();
+
+    r_inl_down = inlining::down(3);
     r_clamp_hi = mathx::clamp(100, 0, 50);
     r_clamp_lo = mathx::clamp(-5, 0, 50);
     r_even = mathx::is_even(10) * 10 + mathx::is_even(7);

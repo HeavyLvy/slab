@@ -21,6 +21,7 @@ pub mod lint;
 pub mod lower;
 pub mod manifest;
 pub mod mods;
+pub mod optimize;
 pub mod project;
 pub mod sema;
 pub mod testrun;

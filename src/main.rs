@@ -35,6 +35,7 @@ test options (needs Java 25+; the server is downloaded once from Mojang):
   --hold                 after the tests, keep the server running for you, with a console
   --serve                start the server with the pack and no tests, for you to join and use
   --port N               the server port (--hold/--serve use 25565 when it is free)
+  --optimize LEVEL       build the pack with this optimization level (none or normal, as for build)
   -v, --verbose          show the server log of every test
 
 fmt options:
@@ -51,6 +52,7 @@ build options (they override Slab.toml):
   --pack-id ID           the pack id for that (default: file/<namespace>)
   --task-budget N        commands a `task fn` may use per tick (default 30000)
   --command-limit N      set the game's commands-per-tick limit to N when the pack loads (see docs)
+  --optimize LEVEL       none, or normal (the default): copy small functions into their callers
 
 mods options:
   --minecraft VERSION    the version the mods are for (default: the one in Slab.toml)
@@ -208,6 +210,7 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
             "--minecraft" => b.opts.minecraft = Some(value(a)?),
             "--task-budget" => b.opts.task_budget = Some(value(a)?.parse::<i32>().ok().filter(|n| *n >= 100).ok_or("`--task-budget` needs a number of commands, at least 100")?),
             "--command-limit" => b.opts.command_limit = Some(value(a)?.parse::<i32>().ok().filter(|n| *n >= 1).ok_or("`--command-limit` needs a number from 1 to 2147483647")?),
+            "--optimize" => b.opts.optimize = Some(optimize_level(&value(a)?)?),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             p => {
                 if path_set {
@@ -222,6 +225,11 @@ fn parse_build_args(args: &[String]) -> Result<BuildArgs, String> {
         return Err(ALL_AND_ONE.into());
     }
     Ok(b)
+}
+
+/// The value of `--optimize`.
+fn optimize_level(text: &str) -> Result<slab::optimize::Level, String> {
+    slab::optimize::Level::parse(text).map_err(|e| format!("`--optimize`: {e}"))
 }
 
 const ALL_AND_ONE: &str = "`--all` and `--minecraft` cannot be used together: one is every version, the other is one";
@@ -400,6 +408,7 @@ fn test(args: &[String]) -> ExitCode {
             "--seed" => value("a number").and_then(|v| v.parse::<i64>().map_err(|_| format!("`--seed` needs a whole number, not `{v}`"))).map(|v| opts.seed = Some(v)),
             "--port" => value("a port number").and_then(|v| v.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or_else(|| format!("`--port` needs a port from 1024 to 65535, not `{v}`"))).map(|v| opts.port = Some(v)),
             "--filter" => value("some text").map(|v| opts.filter = Some(v)),
+            "--optimize" => value("a level").and_then(|v| optimize_level(&v)).map(|v| opts.optimize = Some(v)),
             "--java" => value("a path").map(|v| opts.java = Some(PathBuf::from(v))),
             "--jar" => value("a path").map(|v| opts.jar = Some(PathBuf::from(v))),
             "--timeout" => value("a number of seconds").and_then(|v| v.parse::<u64>().ok().filter(|n| *n >= 1).ok_or_else(|| format!("`--timeout` needs a whole number of seconds, not `{v}`"))).map(|v| opts.timeout = Some(v)),

@@ -101,7 +101,34 @@ A world-acting builtin used as a value becomes `ir::Expr::CommandSuccess`: `set 
 
 ### Telling when the limit was hit
 
-Because the game stops silently, every user entry point (`#[load]`, `#[tick]`, `#[every]`) is generated as a wrapper: `scoreboard players set #g.<fn>__cut <ns> 1`, `function <ns>:<fn>__run` (the real body), then `... 0`. A body that ran into the limit never reaches the last line, so its flag stays 1. A generated tick function `_watchdog` checks the flags (one command per entry point per tick); when one is still 1 it clears it, adds one to `_cutoffs`, and tells the players ``slab: `fn` was cut off ...``. The cost is about four commands per entry point per run. A pack with no entry points has no watchdog. Tests: `src/compile.rs` and the e2e function `overrun`, which loops 100,000 times once on purpose.
+Because the game stops silently, every user entry point (`#[load]`, `#[tick]`, `#[every]`) is generated as a wrapper: `scoreboard players set #g.<fn>__cut <ns> 1`, the real body (copied in place by [inlining](#inlining), or `function <ns>:<fn>__run` when it cannot be), then `... 0`. A body that ran into the limit never reaches the last line, so its flag stays 1. A generated tick function `_watchdog` checks the flags (one command per entry point per tick); when one is still 1 it clears it, adds one to `_cutoffs`, and tells the players ``slab: `fn` was cut off ...``. The cost is about four commands per entry point per run. A pack with no entry points has no watchdog. Tests: `src/compile.rs` and the e2e function `overrun`, which loops 100,000 times once on purpose.
+
+## Inlining
+
+Calling a function costs more than its `function` command: the game sets up a new frame for it, and the arguments are copied into the callee's score holders or storage first. So the compiler copies a function's body into its callers instead (`src/optimize.rs`, a pass over the IR between code generation and lowering) when:
+
+* the function is **small**: at most 8 commands, counting its branches and macro functions, or
+* it is **called from one place**, which never makes the pack bigger.
+
+`optimize = "none"` under `[build]` in `Slab.toml`, or `--optimize none`, turns it off. The output is then the same as before inlining existed.
+
+How a copy works:
+
+* The copy is a block that the lowering writes in place, so its stored locals are removed at its end, as they were when the function returned.
+* The copied locals get new names (`#<caller>.v_<function>__<name>`), so two copies never share a variable.
+* A parameter whose argument is a number or a variable of the caller, and that the function never assigns, is replaced by that argument: nothing is copied for it, and `add(1, 2)` becomes the number `3`.
+
+Never copied:
+
+* a function that calls itself, directly or through others: its copy would hold the call again;
+* a `task fn` and a `#[test]`, which run over several ticks;
+* a function with a `return` before its end, or an `unwrap()` that can fail there. In the game `return` ends the whole function it is in, so the copy would end the caller too.
+
+A function whose every call was copied is left out of the pack, unless the game runs it by name: an entry point (`#[load]`, `#[tick]`, `#[every]`), or a `pub` function without parameters, which a player can run with `/function`.
+
+`#[inline]` copies a function into every caller whatever its size. On a function that cannot be copied it is an error that says why. `#[inline(never)]` keeps every call a call.
+
+The limit of 8 commands was chosen by measuring slab-lua and slab-linux with `cargo run --example costs`. It gives most of the gain on their hot functions: slab-linux's `cpu::step` costs at most 343 commands instead of 362, where a limit of 16 gives 339. It keeps the packs about the same size: slab-linux's has 5,235 commands instead of 5,254, slab-lua's 8,354 instead of 7,755, where a limit of 16 gives 9,384. Larger limits are for `optimize = "max"` ([plan](plan-optimize.md)).
 
 ## Missed optimisations (known, correct but not minimal)
 

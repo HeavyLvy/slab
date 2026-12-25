@@ -233,6 +233,19 @@ pub enum Entry {
     Tick,
 }
 
+/// What the optimizer may do with the calls of a function (`src/optimize.rs`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Inline {
+    /// The compiler decides: small functions and functions called from one place are copied
+    /// into their callers.
+    #[default]
+    Auto,
+    /// `#[inline]`: every call is replaced by a copy of the body.
+    Always,
+    /// `#[inline(never)]`, tasks and tests: always called.
+    Never,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     /// `[a-z0-9_]+`; becomes the function `<namespace>:<name>`.
@@ -241,11 +254,15 @@ pub struct Function {
     pub ret: Option<Kind>,
     pub body: Vec<Stmt>,
     pub entry: Option<Entry>,
+    pub inline: Inline,
+    /// The game can run it by name (an entry point, a function a player can run with
+    /// `/function`): its file stays when every call to it is inlined.
+    pub keep: bool,
 }
 
 impl Function {
     pub fn new(name: &str) -> Self {
-        Function { name: name.to_owned(), params: Vec::new(), ret: None, body: Vec::new(), entry: None }
+        Function { name: name.to_owned(), params: Vec::new(), ret: None, body: Vec::new(), entry: None, inline: Inline::Auto, keep: true }
     }
 
     pub fn param(mut self, name: &str, kind: Kind) -> Self {

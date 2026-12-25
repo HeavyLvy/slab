@@ -987,6 +987,38 @@
   "expect": "has 0 [e2e]"
  },
  {
+  "cmd": "scoreboard players get #g.r_inl_chain e2e",
+  "expect": "has 14 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_count_up e2e",
+  "expect": "has 3 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_keeps e2e",
+  "expect": "has 515 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_struct e2e",
+  "expect": "has 12 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_list e2e",
+  "expect": "has 10 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_forced e2e",
+  "expect": "has 107 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_early e2e",
+  "expect": "has 14 [e2e]"
+ },
+ {
+  "cmd": "scoreboard players get #g.r_inl_down e2e",
+  "expect": "has 6 [e2e]"
+ },
+ {
   "cmd": "function e2e:_uninstall"
  },
  {

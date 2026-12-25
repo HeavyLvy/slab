@@ -185,6 +185,8 @@ struct FnSig<'a> {
     self_ty: Option<Ty>,
     /// For a method: its name qualified by the type, `Point::sum`.
     qual: Option<String>,
+    /// Declared `pub`.
+    public: bool,
     /// What `#[test(..)]` asked for.
     test_opts: TestOpts,
 }
@@ -257,6 +259,40 @@ struct FnCtx {
     ctx_depth: usize,
     /// A `task fn` or a `#[test]`: may stop for a while (`wait`).
     in_task: bool,
+}
+
+/// What `#[inline]` / `#[inline(never)]` ask for (their arguments are checked with the signature).
+fn inline_attr(attrs: &[ast::Attr]) -> Inline {
+    match attrs.iter().find(|a| a.name.name == "inline") {
+        None => Inline::Auto,
+        Some(a) if a.args.is_empty() => Inline::Always,
+        Some(_) => Inline::Never,
+    }
+}
+
+/// When function `f` can call itself: the functions in between (none for a direct call).
+/// `calls[g]` lists what `g` calls.
+fn call_path(calls: &[Vec<FuncId>], f: usize) -> Option<Vec<FuncId>> {
+    let mut from: HashMap<usize, Option<usize>> = HashMap::new();
+    let mut queue: std::collections::VecDeque<(usize, Option<usize>)> = calls[f].iter().map(|g| (g.0, None)).collect();
+    while let Some((g, parent)) = queue.pop_front() {
+        if from.contains_key(&g) {
+            continue;
+        }
+        from.insert(g, parent);
+        if g == f {
+            let mut path = Vec::new();
+            let mut at = parent;
+            while let Some(p) = at {
+                path.push(FuncId(p));
+                at = from[&p];
+            }
+            path.reverse();
+            return Some(path);
+        }
+        queue.extend(calls.get(g).into_iter().flatten().map(|h| (h.0, Some(g))));
+    }
+    None
 }
 
 struct Checker<'a> {
@@ -568,6 +604,7 @@ impl<'a> Checker<'a> {
         for i in 0..self.fns.len() {
             self.check_fn(i);
         }
+        self.check_inline();
     }
 
     /// Records the names of every item of module `mi` (types of fields/params come later, once
@@ -620,7 +657,7 @@ impl<'a> Checker<'a> {
                     let id = FuncId(self.fns.len());
                     // Registered even when the name is a duplicate so bodies still get checked.
                     self.declare_value(&f.name, ValueSym::Fn(id), item.public);
-                    self.fns.push(FnSig { decl: f, attrs: &item.attrs, module: mi, params: Vec::new(), ret: Ty::Unit, entry: None, span: item.span, self_ty: None, qual: None, test_opts: TestOpts::default() });
+                    self.fns.push(FnSig { decl: f, attrs: &item.attrs, module: mi, params: Vec::new(), ret: Ty::Unit, entry: None, span: item.span, self_ty: None, qual: None, public: item.public, test_opts: TestOpts::default() });
                 }
                 ast::ItemKind::Const(d) => {
                     let idx = self.consts.len();
@@ -1041,7 +1078,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 let fid = FuncId(self.fns.len());
-                self.fns.push(FnSig { decl: f, attrs: &m.attrs, module: mi, params: Vec::new(), ret: Ty::Unit, entry: None, span: m.span, self_ty: Some(Ty::Error), qual: None, test_opts: TestOpts::default() });
+                self.fns.push(FnSig { decl: f, attrs: &m.attrs, module: mi, params: Vec::new(), ret: Ty::Unit, entry: None, span: m.span, self_ty: Some(Ty::Error), qual: None, public: m.public, test_opts: TestOpts::default() });
                 MethodBody::User(fid)
             };
             let idx = self.methods.len();
@@ -1610,13 +1647,14 @@ impl<'a> Checker<'a> {
                 None => Ty::Unit,
             };
             let entry = if self.fns[fi].self_ty.is_some() {
-                if let Some(a) = attrs.first() {
-                    self.error(a.span, "a method cannot be an entry point or take attributes");
+                if let Some(a) = attrs.iter().find(|a| a.name.name != "inline") {
+                    self.error(a.span, "a method cannot be an entry point or take attributes other than #[inline]");
                 }
                 None
             } else {
                 self.entry_of(attrs, f, !params.is_empty(), &ret)
             };
+            self.inline_options(attrs, f.is_task);
             if is_test(attrs) {
                 let opts = self.test_options(attrs);
                 self.fns[fi].test_opts = opts;
@@ -1674,6 +1712,57 @@ impl<'a> Checker<'a> {
         opts
     }
 
+    /// Checks `#[inline]` / `#[inline(never)]` as far as the signature tells.
+    fn inline_options(&mut self, attrs: &'a [ast::Attr], is_task: bool) {
+        let mut seen = false;
+        for a in attrs.iter().filter(|a| a.name.name == "inline") {
+            if std::mem::replace(&mut seen, true) {
+                self.error(a.span, "a function can have only one #[inline]");
+                continue;
+            }
+            match a.args.as_slice() {
+                [] if is_test(attrs) => self.error_hint(a.span, "a test cannot be inlined: `slab test` runs it, nothing calls it", "remove `#[inline]`"),
+                [] if is_task => self.error_hint(a.span, "a task cannot be inlined: `start` runs it over several ticks, so there is no call to copy it into", "remove `#[inline]`"),
+                [] => {}
+                [arg] if matches!(&arg.kind, ast::ExprKind::Ident(name) if name == "never") => {}
+                _ => self.error_hint(a.span, "unknown option of #[inline]", "write `#[inline]` to copy the function into every call, or `#[inline(never)]` to keep every call a call"),
+            }
+        }
+    }
+
+    /// `#[inline]` on a function that cannot be copied into its callers is an error, with the reason.
+    fn check_inline(&mut self) {
+        let calls: Vec<Vec<FuncId>> = self
+            .hir_fns
+            .iter()
+            .map(|f| {
+                let mut out = Vec::new();
+                f.body.calls(&mut out);
+                out
+            })
+            .collect();
+        for fi in 0..self.hir_fns.len().min(self.fns.len()) {
+            let attrs = self.fns[fi].attrs;
+            let Some(attr) = attrs.iter().find(|a| a.name.name == "inline" && a.args.is_empty()) else { continue };
+            if self.hir_fns[fi].task {
+                continue; // reported with the signature
+            }
+            self.cur = self.fns[fi].module;
+            let name = self.hir_fns[fi].name.clone();
+            if let Some(path) = call_path(&calls, fi) {
+                let through: Vec<String> = path.iter().map(|g| format!("`{}`", self.hir_fns[g.0].name)).collect();
+                let how = if through.is_empty() { String::new() } else { format!(" through {}", through.join(", ")) };
+                self.error_hint(attr.span, format!("`{name}` cannot be inlined: it calls itself{how}, so a copy of it would hold the call again"), "remove `#[inline]`");
+            } else if self.hir_fns[fi].body.returns_early() {
+                self.error_hint(
+                    attr.span,
+                    format!("`{name}` cannot be inlined: it can return before its end (a `return` that is not its last statement, or an `unwrap` that fails), and in the game that would end the function the copy is in"),
+                    "end it with its only `return`, or remove `#[inline]`",
+                );
+            }
+        }
+    }
+
     fn entry_of(&mut self, attrs: &'a [ast::Attr], f: &'a ast::FnDecl, has_params: bool, ret: &Ty) -> Option<EntryKind> {
         let mut found: Option<(EntryKind, Span)> = None;
         for a in attrs {
@@ -1703,9 +1792,9 @@ impl<'a> Checker<'a> {
                     }
                 }
                 // a test is not an entry point: the harness starts it (checked with the signature)
-                "test" => continue,
+                "test" | "inline" => continue,
                 other => {
-                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)], #[test] and #[minecraft(\">=26.4\")]");
+                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)], #[test], #[inline] and #[minecraft(\">=26.4\")]");
                     continue;
                 }
             };
@@ -2106,6 +2195,8 @@ impl<'a> Checker<'a> {
             locals: ctx.locals,
             body,
             entry: self.fns[idx].entry,
+            inline: inline_attr(self.fns[idx].attrs),
+            public: self.fns[idx].public,
             span: self.fns[idx].span,
             std: self.mods[self.fns[idx].module].std,
             task: decl.is_task || is_test(self.fns[idx].attrs),

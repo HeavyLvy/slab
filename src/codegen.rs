@@ -72,7 +72,7 @@ pub fn generate(hir: &h::Hir, namespace: &str, description: &str, opts: &GenOpti
         let flag = unique(&mut g.used_globals, "_test_strict".to_owned());
         g.extra_globals.push(ir::Global { name: flag.clone(), kind: ir::Kind::Int, init: ir::Expr::Int(0) });
         for (name, on) in [("_test_strict_on", 1), ("_test_strict_off", 0)] {
-            g.extra_fns.push(ir::Function { name: name.to_owned(), params: Vec::new(), ret: None, body: vec![ir::Stmt::Assign { target: ir::VarRef::Global(flag.clone()), value: ir::Expr::Int(on) }], entry: None });
+            g.extra_fns.push(ir::Function { name: name.to_owned(), params: Vec::new(), ret: None, body: vec![ir::Stmt::Assign { target: ir::VarRef::Global(flag.clone()), value: ir::Expr::Int(on) }], entry: None, inline: ir::Inline::Auto, keep: true });
         }
         g.strict_flag = Some(flag);
     }
@@ -426,13 +426,16 @@ impl<'a> Gen<'a> {
     /// task's slice): `name` sets a flag, runs `name__run` (the real body) and clears the flag.
     /// The game stops a function chain after 65,536 commands without saying so; a body that was
     /// stopped never reaches the last line, so `_watchdog` finds the flag still set.
-    fn guarded(&mut self, display: &str, name: String, params: Vec<ir::Param>, body: Vec<ir::Stmt>, entry: Option<ir::Entry>, out: &mut Vec<ir::Function>) {
+    /// `inline` is for calls of `name`; `name__run` can be inlined into it unless that is `Never`.
+    #[allow(clippy::too_many_arguments)]
+    fn guarded(&mut self, display: &str, name: String, params: Vec<ir::Param>, body: Vec<ir::Stmt>, entry: Option<ir::Entry>, inline: ir::Inline, out: &mut Vec<ir::Function>) {
         let run = unique(&mut self.used_fns, format!("{name}__run"));
         let flag = unique(&mut self.used_globals, format!("{name}__cut"));
         self.extra_globals.push(ir::Global { name: flag.clone(), kind: ir::Kind::Int, init: ir::Expr::Int(0) });
         let set = |v: i32| ir::Stmt::Assign { target: ir::VarRef::Global(flag.clone()), value: ir::Expr::Int(v) };
-        out.push(ir::Function { name: run.clone(), params: Vec::new(), ret: None, body, entry: None });
-        out.push(ir::Function { name, params, ret: None, body: vec![set(1), ir::Stmt::Expr(ir::Expr::call(&run, vec![])), set(0)], entry });
+        let run_inline = if inline == ir::Inline::Never { ir::Inline::Never } else { ir::Inline::Auto };
+        out.push(ir::Function { name: run.clone(), params: Vec::new(), ret: None, body, entry: None, inline: run_inline, keep: false });
+        out.push(ir::Function { name, params, ret: None, body: vec![set(1), ir::Stmt::Expr(ir::Expr::call(&run, vec![])), set(0)], entry, inline, keep: true });
         self.watched.push((display.to_owned(), flag));
     }
 
@@ -457,7 +460,7 @@ impl<'a> Gen<'a> {
                 els: Vec::new(),
             });
         }
-        self.extra_fns.push(ir::Function { name: "_watchdog".to_owned(), params: Vec::new(), ret: None, body, entry: Some(ir::Entry::Tick) });
+        self.extra_fns.push(ir::Function { name: "_watchdog".to_owned(), params: Vec::new(), ret: None, body, entry: Some(ir::Entry::Tick), inline: ir::Inline::Auto, keep: true });
     }
 
     /// `[build] command-limit`: the game reads `max_command_sequence_length` when a function chain
@@ -486,10 +489,10 @@ impl<'a> Gen<'a> {
             ir::Stmt::Command(Command::Gamerule { rule: rule.clone(), value: Some(datapack::GameRuleValue::Int(limit)) }),
         ];
         // first, so the load functions after it run under the new limit
-        program.functions.insert(0, ir::Function { name: "_limit_setup".to_owned(), params: Vec::new(), ret: None, body: setup, entry: Some(ir::Entry::Load) });
+        program.functions.insert(0, ir::Function { name: "_limit_setup".to_owned(), params: Vec::new(), ret: None, body: setup, entry: Some(ir::Entry::Load), inline: ir::Inline::Auto, keep: true });
         let hole = datapack::Hole(0);
         let restore = vec![ir::Stmt::MacroCommand { command: Command::Gamerule { rule, value: Some(datapack::GameRuleValue::Hole(hole)) }, args: vec![(hole, ir::Expr::Global(original))] }];
-        program.functions.push(ir::Function { name: "_limit_restore".to_owned(), params: Vec::new(), ret: None, body: restore, entry: None });
+        program.functions.push(ir::Function { name: "_limit_restore".to_owned(), params: Vec::new(), ret: None, body: restore, entry: None, inline: ir::Inline::Auto, keep: true });
         if let Ok(id) = ResourceLocation::new(&self.namespace, "_limit_restore") {
             self.limit_restore = Some(Command::call(id));
         }
@@ -514,11 +517,18 @@ impl<'a> Gen<'a> {
             Some(h::EntryKind::Tick) | Some(h::EntryKind::Every(1)) => Some(ir::Entry::Tick),
             _ => None,
         };
+        let inline = match f.inline {
+            h::Inline::Auto => ir::Inline::Auto,
+            h::Inline::Always => ir::Inline::Always,
+            h::Inline::Never => ir::Inline::Never,
+        };
         if f.entry.is_some() && !f.std {
-            self.guarded(&f.name, name.clone(), params, body, entry, out);
+            self.guarded(&f.name, name.clone(), params, body, entry, inline, out);
             self.origins.insert(name.clone(), (self.hir.files[f.module], f.span));
         } else {
-            out.push(ir::Function { name: name.clone(), params, ret: (f.ret != Ty::Unit).then(|| kind_of(&f.ret)), body, entry });
+            // a player can run a `pub` function of the project that takes nothing with `/function`
+            let keep = f.entry.is_some() || (!f.std && f.public && f.params.is_empty());
+            out.push(ir::Function { name: name.clone(), params, ret: (f.ret != Ty::Unit).then(|| kind_of(&f.ret)), body, entry, inline, keep });
         }
         if let Some(h::EntryKind::Every(n)) = f.entry
             && n > 1
@@ -536,7 +546,7 @@ impl<'a> Gen<'a> {
                     els: vec![],
                 },
             ];
-            self.extra_fns.push(ir::Function { name: tick_name, params: vec![], ret: None, body, entry: Some(ir::Entry::Tick) });
+            self.extra_fns.push(ir::Function { name: tick_name, params: vec![], ret: None, body, entry: Some(ir::Entry::Tick), inline: ir::Inline::Auto, keep: true });
         }
     }
 

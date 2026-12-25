@@ -13,6 +13,7 @@ use crate::lint;
 use crate::lower;
 use crate::manifest::{self, Manifest};
 use crate::mods;
+use crate::optimize;
 use crate::project::{self, LoadError};
 use crate::sema;
 use crate::versions;
@@ -40,6 +41,8 @@ pub struct Options {
     /// With `tests`: every test is strict about failed commands unless it says `lenient`
     /// (`slab test --strict-commands`; default: `[test] strict-commands` in `Slab.toml`).
     pub strict_commands: Option<bool>,
+    /// How much to optimize (`--optimize`; default: `[build] optimize` in `Slab.toml`, else normal).
+    pub optimize: Option<optimize::Level>,
 }
 
 /// A `#[test]` of the built pack.
@@ -338,8 +341,10 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
     let command_limit = opts.command_limit.or(manifest.as_ref().and_then(|m| m.command_limit));
     let task_budget = opts.task_budget.or(manifest.as_ref().and_then(|m| m.task_budget)).unwrap_or(30_000);
     let mut gen_opts = codegen::GenOptions { sources: &project.sources, abort_on_unwrap, pack_id, command_limit, task_budget, slice_costs: HashMap::new(), tests: opts.tests, strict_default: opts.strict_commands.or(manifest.as_ref().and_then(|m| m.test_strict)).unwrap_or(false) };
+    let level = opts.optimize.or(manifest.as_ref().and_then(|m| m.optimize)).unwrap_or_default();
     let generate_and_lower = |gen_opts: &codegen::GenOptions| -> Result<(crate::ir::Program, DataPack, lower::LowerInfo), CompileError> {
-        let program = codegen::generate(&checked.hir, &namespace, &description, gen_opts).map_err(|errors| CompileError::Source { sources: project.sources.clone(), errors, warnings: checked.warnings.clone() })?;
+        let mut program = codegen::generate(&checked.hir, &namespace, &description, gen_opts).map_err(|errors| CompileError::Source { sources: project.sources.clone(), errors, warnings: checked.warnings.clone() })?;
+        optimize::optimize(&mut program, level).map_err(CompileError::Backend)?;
         let (pack, info) = lower::lower_with_info(&program).map_err(|e| CompileError::Backend(format!("the backend rejected the program: {e}")))?;
         Ok((program, pack, info))
     };
@@ -422,8 +427,12 @@ mod tests {
     }
 
     fn build(files: &[(&str, &str)]) -> Compiled {
+        build_at(optimize::Level::Normal, files)
+    }
+
+    fn build_at(level: optimize::Level, files: &[(&str, &str)]) -> Compiled {
         let d = Dir::new("t", files);
-        match compile(&d.0, &Options { namespace: Some("t".into()), ..Options::default() }) {
+        match compile(&d.0, &Options { namespace: Some("t".into()), optimize: Some(level), ..Options::default() }) {
             Ok(c) => c,
             Err(e) => panic!("{}", e.render()),
         }
@@ -624,7 +633,7 @@ fn boot() {
 
     #[test]
     fn compiles_a_project_with_modules() {
-        let c = build(&[
+        let c = build_at(optimize::Level::None, &[
             ("main.slab", "import util; global answer: int = 0; #[load] fn boot() { answer = util::double(21); }"),
             ("util.slab", "pub fn double(x: int) -> int { return x * 2; }"),
         ]);
@@ -651,6 +660,11 @@ fn boot() {
         build(&[("main.slab", &format!("{PRELUDE}{src}"))])
     }
 
+    /// Without inlining: for tests of what calls compile to.
+    fn build_calls(src: &str) -> Compiled {
+        build_at(optimize::Level::None, &[("main.slab", &format!("{PRELUDE}{src}"))])
+    }
+
     fn build_err(src: &str) -> String {
         let d = Dir::new("e", &[("main.slab", &format!("{PRELUDE}{src}"))]);
         match compile(&d.0, &Options { namespace: Some("t".into()), ..Options::default() }) {
@@ -665,6 +679,78 @@ fn boot() {
             Ok(c) => c,
             Err(e) => panic!("{}", e.render()),
         }
+    }
+
+    #[test]
+    fn small_functions_are_copied_into_their_callers() {
+        let c = build_main("fn add(a: int, b: int) -> int { return a + b; } #[load] fn boot() { let x = add(1, 2); let y = add(x, 3); print(y); }");
+        assert_eq!(
+            fn_text(&c, "t:boot"),
+            "scoreboard players set #g.boot__cut t 1\n\
+             scoreboard players set #boot.v_x t 3\n\
+             scoreboard players operation #boot.v_y t = #boot.v_x t\n\
+             scoreboard players add #boot.v_y t 3\n\
+             tellraw @a {score:{name:\"#boot.v_y\",objective:\"t\"}}\n\
+             scoreboard players set #g.boot__cut t 0\n"
+        );
+        assert!(c.pack.function(&ResourceLocation::parse("t:add").unwrap()).is_none(), "nothing calls `add` any more");
+        // without optimization every call stays a call
+        let plain = build_calls("fn add(a: int, b: int) -> int { return a + b; } #[load] fn boot() { let x = add(1, 2); print(x); }");
+        assert!(fn_text(&plain, "t:boot__run").contains("function t:add\n"), "{}", fn_text(&plain, "t:boot__run"));
+    }
+
+    #[test]
+    fn inline_never_and_an_early_return_keep_the_call() {
+        let c = build_main("#[inline(never)] fn add(a: int, b: int) -> int { return a + b; } #[load] fn boot() { let x = add(1, 2); print(x); }");
+        assert!(fn_text(&c, "t:boot").contains("scoreboard players set #add.v_b t 2\nfunction t:add\n"), "{}", fn_text(&c, "t:boot"));
+        // `return` ends the whole function it is in, so a copy would end the caller
+        let c = build_main("fn clamp(x: int) -> int { if x > 10 { return 10; } return x; } #[load] fn boot() { let a = clamp(4); let b = clamp(40); print(a + b); }");
+        assert_eq!(fn_text(&c, "t:boot").matches("function t:clamp\n").count(), 2, "{}", fn_text(&c, "t:boot"));
+        assert_eq!(
+            fn_text(&c, "t:clamp"),
+            "execute if score #clamp.v_x t matches 11.. if function t:clamp/b0 run return 1\n\
+             scoreboard players operation #ret t = #clamp.v_x t\n\
+             return 1\n"
+        );
+    }
+
+    #[test]
+    fn a_pub_function_keeps_its_file_when_it_is_inlined() {
+        let c = build_main("pub fn ping() { say(\"ping\"); } fn pong() { say(\"pong\"); } #[load] fn boot() { ping(); pong(); }");
+        assert_eq!(fn_text(&c, "t:boot"), "scoreboard players set #g.boot__cut t 1\nsay ping\nsay pong\nscoreboard players set #g.boot__cut t 0\n");
+        // a player can still run `/function t:ping`; `pong` is not `pub`, so its file goes
+        assert_eq!(fn_text(&c, "t:ping"), "say ping\n");
+        assert!(c.pack.function(&ResourceLocation::parse("t:pong").unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_copied_struct_argument_is_removed_at_the_end_of_the_copy() {
+        let c = build_main("struct P { x: int, y: int } fn sum(p: P) -> int { return p.x + p.y; } #[load] fn boot() { let p = P { x: 2, y: 5 }; let s = sum(p); print(s); }");
+        assert_eq!(
+            fn_text(&c, "t:boot"),
+            "scoreboard players set #g.boot__cut t 1\n\
+             data modify storage t:vars boot.v_p set value {x:2,y:5}\n\
+             execute store result score #boot.t_0 t run data get storage t:vars boot.v_p.x\n\
+             execute store result score #boot.t_1 t run data get storage t:vars boot.v_p.y\n\
+             scoreboard players operation #boot.v_s t = #boot.t_0 t\n\
+             scoreboard players operation #boot.v_s t += #boot.t_1 t\n\
+             tellraw @a {score:{name:\"#boot.v_s\",objective:\"t\"}}\n\
+             data remove storage t:vars boot.v_p\n\
+             scoreboard players set #g.boot__cut t 0\n"
+        );
+    }
+
+    #[test]
+    fn inline_copies_a_big_function_and_says_why_when_it_cannot() {
+        let c = build_main("#[inline] fn big(a: int) -> int { let mut t = a; t += 1; t *= 2; t += 3; t *= 4; t += 5; t *= 6; t += 7; t *= 8; return t; } #[load] fn boot() { let x = big(1); let y = big(x); print(y); }");
+        let boot = fn_text(&c, "t:boot");
+        assert!(!boot.contains("function t:big") && boot.contains("#boot.v_big__t ") && boot.contains("#boot.v_big__t_2 "), "{boot}");
+        let e = build_err("#[inline] fn f(n: int) -> int { if n < 1 { return 0; } return f(n - 1); } #[load] fn boot() { print(f(3)); }");
+        assert!(e.contains("`f` cannot be inlined: it calls itself"), "{e}");
+        let e = build_err("#[inline] fn f(n: int) -> int { if n < 1 { return 0; } return n; } #[load] fn boot() { print(f(3)); }");
+        assert!(e.contains("`f` cannot be inlined: it can return before its end"), "{e}");
+        let e = build_err("#[inline(always)] fn f() {} #[load] fn boot() { f(); }");
+        assert!(e.contains("unknown option of #[inline]"), "{e}");
     }
 
     #[test]
@@ -817,7 +903,8 @@ fn boot() {
 
     #[test]
     fn names_are_mangled_and_kept_unique() {
-        let c = build(&[
+        // without inlining, which would copy these empty functions into `main`
+        let c = build_at(optimize::Level::None, &[
             ("main.slab", "import a; fn helper() {} fn Helper() {} fn main() { a::helper(); helper(); Helper(); }"),
             ("a.slab", "pub fn helper() {}"),
         ]);
@@ -915,7 +1002,7 @@ fn boot() {
 
     #[test]
     fn and_or_branch_only_when_the_right_side_does_something() {
-        let c = build_main("fn h() -> bool { return true; } fn f(a: int) -> bool { return a > 1 && a < 5; } fn g(a: int) -> bool { return a > 1 && h(); }");
+        let c = build_calls("fn h() -> bool { return true; } fn f(a: int) -> bool { return a > 1 && a < 5; } fn g(a: int) -> bool { return a > 1 && h(); }");
         assert!(!fn_text(&c, "t:f").contains("function"), "{}", fn_text(&c, "t:f"));
         let g = fn_text(&c, "t:g");
         assert!(g.contains("execute store success score #g.v_both t if score #g.v_a t matches 2..\nexecute if score #g.v_both t matches 1 run function t:g/b0"), "{g}");
@@ -1011,7 +1098,7 @@ fn boot() {
 
     #[test]
     fn locals_of_every_function_are_dropped() {
-        let c = build_main("fn f(s: str) -> str { let t = s; return t; } fn main() { let r = f(\"a\"); print(r); }");
+        let c = build_calls("fn f(s: str) -> str { let t = s; return t; } fn main() { let r = f(\"a\"); print(r); }");
         // two locals (`s`, `t`) share a drop function, called after the return value has been copied out
         let f = fn_text(&c, "t:f");
         assert!(f.find("data modify storage t:ret v").unwrap() < f.find("function t:f/_drop").unwrap(), "{f}");
@@ -1096,7 +1183,7 @@ fn boot() {
 
     #[test]
     fn f_string_temporaries_live_until_the_message_is_sent() {
-        let c = build_main("fn g() -> str { return \"x\"; } fn f() { print(f\"{g()}{g()}\"); }");
+        let c = build_calls("fn g() -> str { return \"x\"; } fn f() { print(f\"{g()}{g()}\"); }");
         let f = fn_text(&c, "t:f");
         let tellraw = f.find("tellraw").expect(&f);
         // the two results sit in different temporaries (not reused too early) and are removed after
@@ -1164,7 +1251,7 @@ fn boot() {
 
     #[test]
     fn methods_are_functions_named_after_their_type_and_called_with_the_receiver_first() {
-        let c = build_main("struct P { x: int } impl P { fn new(x: int) -> P { return P { x: x }; } fn get(self, k: int) -> int { return self.x + k; } } fn f() -> int { let p = P::new(1); return p.get(2); }");
+        let c = build_calls("struct P { x: int } impl P { fn new(x: int) -> P { return P { x: x }; } fn get(self, k: int) -> int { return self.x + k; } } fn f() -> int { let p = P::new(1); return p.get(2); }");
         let f = fn_text(&c, "t:f");
         assert!(f.contains("scoreboard players set #p__new.v_x t 1\nfunction t:p__new\n"), "{f}");
         // `self` is the first parameter: the receiver is copied into it, then the other arguments
@@ -1317,7 +1404,7 @@ fn boot() {
 
     #[test]
     fn entity_movement_methods_are_slab_code_over_run_command() {
-        let c = build_main("fn f(e: Entity) { e.move_local(0, 0, 5); e.set_rotation(90, 0); }");
+        let c = build_calls("fn f(e: Entity) { e.move_local(0, 0, 5); e.set_rotation(90, 0); }");
         // the library functions are generated because they are called, and nothing else of Entity is
         for used in ["game__entity__move_local", "game__entity__set_rotation"] {
             assert!(c.pack.function(&ResourceLocation::parse(&format!("t:{used}")).unwrap()).is_some(), "{used}");
@@ -1409,7 +1496,7 @@ fn boot() {
 
     #[test]
     fn entry_points_are_guarded_against_a_silent_cut_off() {
-        let c = build_main("#[load] fn boot() { say(\"hi\"); } #[tick] fn each() { say(\"t\"); } fn plain() { say(\"p\"); }");
+        let c = build_calls("#[load] fn boot() { say(\"hi\"); } #[tick] fn each() { say(\"t\"); } fn plain() { say(\"p\"); }");
         // the entry point sets a flag, runs the body, and clears the flag: a body cut short leaves it set
         assert_eq!(fn_text(&c, "t:boot").lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["scoreboard players set #g.boot__cut t 1", "function t:boot__run", "scoreboard players set #g.boot__cut t 0"]);
         assert!(fn_text(&c, "t:boot__run").contains("say hi"));
@@ -1420,7 +1507,7 @@ fn boot() {
         let b = (0..4).map(|i| c.pack.function(&ResourceLocation::parse(&format!("t:_watchdog/b{i}")).unwrap()).map(|f| f.render()).unwrap_or_default()).collect::<String>();
         assert!(b.contains("was cut off") && b.contains("#g._cutoffs t"), "{b}");
         // no entry points, no watchdog
-        let c = build_main("fn plain() { say(\"p\"); }");
+        let c = build_calls("fn plain() { say(\"p\"); }");
         assert!(c.pack.function(&ResourceLocation::parse("t:_watchdog").unwrap()).is_none());
     }
 
