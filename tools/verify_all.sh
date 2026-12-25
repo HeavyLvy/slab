@@ -69,6 +69,8 @@ for entry in $versions; do (
     check limit "$out/limit.log" "${verify[@]}" "$out/limit/limit" --checks examples/projects/limit/checks.json
     # `slab test`: the #[test] functions of a project
     check tests "$out/tests.log" "$slab" test examples/projects/tested --accept-eula --minecraft "$v" "$@"
+    # `slab bench`: the #[scenario] functions, measured (few runs: this checks that it works, not the times)
+    check bench "$out/bench.log" "$slab" bench examples/projects/bench --accept-eula --minecraft "$v" --runs 2 --warmup 1 "$@"
     check serve "$out/serve.log" serve "$v" $((25777 + i)) "$@"
     exit $status
 ) >"target/verify/${entry%%:*}.txt" 2>&1 &

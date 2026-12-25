@@ -245,9 +245,15 @@ struct ConstInfo<'a> {
     state: ConstState,
 }
 
-/// Whether the attributes make a function a `#[test]`.
+/// Whether the attributes make a function a `#[test]` or a `#[scenario]`: both are tasks the test
+/// runner starts (`slab test` the tests, `slab bench` the scenarios).
 fn is_test(attrs: &[ast::Attr]) -> bool {
-    attrs.iter().any(|a| a.name.name == "test")
+    attrs.iter().any(|a| a.name.name == "test" || a.name.name == "scenario")
+}
+
+/// Whether the attributes make a function a `#[scenario]`.
+fn is_scenario(attrs: &[ast::Attr]) -> bool {
+    attrs.iter().any(|a| a.name.name == "scenario")
 }
 
 struct FnCtx {
@@ -257,7 +263,7 @@ struct FnCtx {
     ret: Ty,
     loop_depth: usize,
     ctx_depth: usize,
-    /// A `task fn` or a `#[test]`: may stop for a while (`wait`).
+    /// A `task fn`, a `#[test]` or a `#[scenario]`: may stop for a while (`wait`).
     in_task: bool,
 }
 
@@ -1658,14 +1664,15 @@ impl<'a> Checker<'a> {
             if is_test(attrs) {
                 let opts = self.test_options(attrs);
                 self.fns[fi].test_opts = opts;
+                let what = if opts.scenario { "scenario" } else { "test" };
                 if !params.is_empty() {
-                    self.error(f.name.span, format!("test `{}` takes no parameters", f.name.name));
+                    self.error(f.name.span, format!("{what} `{}` takes no parameters", f.name.name));
                 }
                 if ret != Ty::Unit {
-                    self.error(f.name.span, format!("test `{}` returns nothing", f.name.name));
+                    self.error(f.name.span, format!("{what} `{}` returns nothing", f.name.name));
                 }
                 if entry.is_some() {
-                    self.error(f.name.span, format!("test `{}` cannot also be an entry point", f.name.name));
+                    self.error(f.name.span, format!("{what} `{}` cannot also be an entry point", f.name.name));
                 }
             }
             if f.is_task {
@@ -1709,6 +1716,16 @@ impl<'a> Checker<'a> {
         {
             self.error(a.span, "a test cannot be both `strict_commands` and `lenient`");
         }
+        // a scenario takes no options: it is measured as it is (the checks of `strict_commands`
+        // would be part of its time)
+        if let Some(a) = attrs.iter().find(|a| a.name.name == "scenario") {
+            opts.scenario = true;
+            if attrs.iter().any(|a| a.name.name == "test") {
+                self.error_hint(a.span, "a function cannot be both a test and a scenario", "a test passes or fails (`slab test`), a scenario is measured (`slab bench`): write two functions that call the same code");
+            } else if !a.args.is_empty() {
+                self.error_hint(a.span, "#[scenario] takes no options", "write `#[scenario]`; `slab bench` measures it as it is");
+            }
+        }
         opts
     }
 
@@ -1721,6 +1738,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             match a.args.as_slice() {
+                [] if is_scenario(attrs) => self.error_hint(a.span, "a scenario cannot be inlined: `slab bench` starts it, nothing calls it", "remove `#[inline]`"),
                 [] if is_test(attrs) => self.error_hint(a.span, "a test cannot be inlined: `slab test` runs it, nothing calls it", "remove `#[inline]`"),
                 [] if is_task => self.error_hint(a.span, "a task cannot be inlined: `start` runs it over several ticks, so there is no call to copy it into", "remove `#[inline]`"),
                 [] => {}
@@ -1792,9 +1810,9 @@ impl<'a> Checker<'a> {
                     }
                 }
                 // a test is not an entry point: the harness starts it (checked with the signature)
-                "test" | "inline" => continue,
+                "test" | "scenario" | "inline" => continue,
                 other => {
-                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)], #[test], #[inline] and #[minecraft(\">=26.4\")]");
+                    self.error_hint(a.name.span, format!("unknown attribute `{other}`"), "the attributes are #[load], #[tick], #[every(N)], #[test], #[scenario], #[inline] and #[minecraft(\">=26.4\")]");
                     continue;
                 }
             };
@@ -3505,7 +3523,8 @@ impl<'a> Checker<'a> {
         let ret = self.fns[id.0].ret.clone();
         let name = self.fns[id.0].decl.name.name.clone();
         if is_test(self.fns[id.0].attrs) {
-            self.error_hint(span, format!("`{name}` is a test: the test runner starts it, so it is not called"), "move the shared code into an ordinary function and call that");
+            let msg = if is_scenario(self.fns[id.0].attrs) { format!("`{name}` is a scenario: `slab bench` starts it, so it is not called") } else { format!("`{name}` is a test: the test runner starts it, so it is not called") };
+            self.error_hint(span, msg, "move the shared code into an ordinary function and call that");
             self.args_for_errors(args);
             return Expr::error(span);
         }

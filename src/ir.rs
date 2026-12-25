@@ -346,6 +346,8 @@ pub struct TestInfo {
     pub strict_commands: bool,
     /// `#[test(max_commands(N))]`
     pub max_commands: Option<u32>,
+    /// A `#[scenario]` (`slab bench`): its end says how many ticks it took.
+    pub scenario: bool,
 }
 
 impl Program {

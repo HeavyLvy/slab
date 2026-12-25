@@ -13,6 +13,7 @@ const USAGE: &str = "usage:
   slab check [PATH]             parse and type-check a project, reporting errors and warnings
   slab fmt [PATH...] [options]  format source files in place (a project, a directory or files)
   slab test [PATH] [options]    run the project's #[test] functions on a real Minecraft server
+  slab bench [PATH] [FILTER]    measure the project's #[scenario] functions on a real Minecraft server
   slab mods PATH... [options]   read the ids of your mods from their jars (PATH: the mods folder)
   slab parse <file.slab>        parse one file and print its syntax tree
   slab --version                print the version
@@ -38,6 +39,13 @@ test options (needs Java 25+; the server is downloaded once from Mojang):
   --optimize LEVEL       build the pack with this optimization level (none or normal, as for build)
   -v, --verbose          show the server log of every test
 
+bench options (and --accept-eula, --java, --jar, --seed and -v of test):
+  --runs N               measured runs of each scenario (default 10)
+  --warmup N             runs of each scenario before those, not measured (default 5, at least 1)
+  --timeout SECS         seconds of game time one run may take (default 600)
+  --list                 list the scenarios without running them
+  FILTER                 only the scenarios whose name contains it (with no PATH: `slab bench . NAME`)
+
 fmt options:
   --check                change nothing; list the files that are not formatted and exit with 1
   --stdin                read one file from standard input and write it formatted to standard output
@@ -57,7 +65,7 @@ build options (they override Slab.toml):
 mods options:
   --minecraft VERSION    the version the mods are for (default: the one in Slab.toml)
 
-version options, for build and test (Slab.toml lists the versions: minecraft = [\"26.3\", \"26.4\"]):
+version options, for build, test and bench (Slab.toml lists the versions: minecraft = [\"26.3\", \"26.4\"]):
   --minecraft VERSION    this Minecraft version, listed or not (default: the newest one listed, else the newest there is)
   --all                  every version listed, one after the other";
 
@@ -84,6 +92,7 @@ fn main() -> ExitCode {
         },
         "fmt" => fmt(rest),
         "test" => test(rest),
+        "bench" => bench(rest),
         "mods" => mods(rest),
         "parse" => match rest {
             [path] => parse_file(path),
@@ -462,6 +471,93 @@ fn test_all(mut opts: slab::testrun::Options) -> ExitCode {
             eprintln!("error: {}", message.trim_start_matches("error: "));
             false
         });
+        println!();
+        results.push((t, ok));
+    }
+    for (t, ok) in &results {
+        println!("Minecraft {t}: {}", if *ok { "ok" } else { "FAILED" });
+    }
+    if results.iter().all(|r| r.1) { ExitCode::SUCCESS } else { ExitCode::from(1) }
+}
+
+/// `slab bench [PATH] [FILTER] [options]`: measures the scenarios on a real server.
+fn bench(args: &[String]) -> ExitCode {
+    let mut opts = slab::testrun::bench::Options { path: PathBuf::from("."), ..Default::default() };
+    let (mut positional, mut all) = (0, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = |what: &str| it.next().cloned().ok_or_else(|| format!("`{a}` needs {what}"));
+        let count = |v: String, least: usize| v.parse::<usize>().ok().filter(|n| *n >= least).ok_or_else(|| format!("`{a}` needs a whole number of at least {least}, not `{v}`"));
+        let result: Result<(), String> = match a.as_str() {
+            "--accept-eula" => {
+                opts.accept_eula = true;
+                Ok(())
+            }
+            "--all" => {
+                all = true;
+                Ok(())
+            }
+            "--list" => {
+                opts.list = true;
+                Ok(())
+            }
+            "-v" | "--verbose" => {
+                opts.verbose = true;
+                Ok(())
+            }
+            "--minecraft" => value("a version").map(|v| opts.minecraft = Some(v)),
+            "--runs" => value("a number").and_then(|v| count(v, 1)).map(|n| opts.runs = Some(n)),
+            "--warmup" => value("a number").and_then(|v| count(v, 1)).map(|n| opts.warmup = Some(n)),
+            "--filter" => value("some text").map(|v| opts.filter = Some(v)),
+            "--seed" => value("a number").and_then(|v| v.parse::<i64>().map_err(|_| format!("`--seed` needs a whole number, not `{v}`"))).map(|v| opts.seed = Some(v)),
+            "--java" => value("a path").map(|v| opts.java = Some(PathBuf::from(v))),
+            "--jar" => value("a path").map(|v| opts.jar = Some(PathBuf::from(v))),
+            "--timeout" => value("a number of seconds").and_then(|v| v.parse::<u64>().ok().filter(|n| *n >= 1).ok_or_else(|| format!("`--timeout` needs a whole number of seconds, not `{v}`"))).map(|v| opts.timeout = Some(v)),
+            flag if flag.starts_with('-') => Err(format!("unknown option `{flag}` for `slab bench`")),
+            word => {
+                positional += 1;
+                match positional {
+                    1 => opts.path = PathBuf::from(word),
+                    2 => opts.filter = Some(word.to_owned()),
+                    _ => return usage_error("`slab bench` takes a path and a filter"),
+                }
+                Ok(())
+            }
+        };
+        if let Err(msg) = result {
+            return usage_error(&msg);
+        }
+    }
+    if all && opts.minecraft.is_some() {
+        return usage_error(ALL_AND_ONE);
+    }
+    // (a build command of the project, once there is one, runs here: before the scenarios are built)
+    let run = |opts: &slab::testrun::bench::Options| {
+        slab::testrun::bench::run(opts).unwrap_or_else(|message| {
+            eprintln!("error: {}", message.trim_start_matches("error: "));
+            if positional == 1 && !opts.path.exists() {
+                eprintln!("(to measure only some scenarios of the project here: `slab bench . {}`)", opts.path.display());
+            }
+            false
+        })
+    };
+    if !all {
+        return if run(&opts) { ExitCode::SUCCESS } else { ExitCode::from(1) };
+    }
+    if opts.jar.is_some() || std::env::var_os("SLAB_SERVER_JAR").is_some() {
+        return usage_error("a server jar (`--jar`, SLAB_SERVER_JAR) is one version: leave it out with `--all`, or choose the version with `--minecraft`");
+    }
+    let targets = match compile::targets(&opts.path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprint!("{}", e.render());
+            return ExitCode::from(1);
+        }
+    };
+    let mut results = Vec::new();
+    for t in targets {
+        opts.minecraft = Some(t.name.to_owned());
+        let ok = run(&opts);
         println!();
         results.push((t, ok));
     }

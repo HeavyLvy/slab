@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Language and library
 
 - **Inlining**: small functions and functions called from one place are copied into their callers, which saves the call and copying the arguments. `optimize = "none"` under `[build]`, or `--optimize none`, turns it off. `#[inline]` and `#[inline(never)]` decide for one function. Packs now leave out functions that nothing calls any more, apart from entry points and `pub` functions without parameters. See [Inlining](docs/lang/codegen.md#inlining).
+- **Scenarios and `slab bench`**: a `#[scenario] fn` is real use of the pack, written like a test. `slab bench` measures each on a real Minecraft server, with the game's own clock, warm-up runs and the median of 10, saves the results and shows the change since the last run. See [Measuring real use](docs/guide/bench.md).
 - **Files in the pack**: `global rom: list<int> = include_words!("data/kernel.bin");` puts a file of the project into the pack. `include_bytes!` gives one number per byte and `include_str!` text. Lists can have 4,194,304 numbers (16 MB); slab splits them over functions. See [Files in the pack](https://heavylvy.github.io/slab/guide/files.html).
 
 ### Fixed

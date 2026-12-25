@@ -242,6 +242,7 @@ fn misc(new_snbt: bool) -> Function {
     f.push(Command::RandomValue { min: Arg::Lit(-3), max: Arg::Lit(-1) });
     f.push(Command::RandomResetAll);
     f.push(Command::TimeSetMarker(word("noon")));
+    f.push(Command::TimeQueryGametime);
     f.push(Command::WeatherClear);
     f.push(Command::Gamerule { rule: rl("advance_time"), value: None });
     f.push(Command::Gamerule { rule: rl("advance_time"), value: Some(GameRuleValue::Bool(true)) });

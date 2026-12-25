@@ -2,13 +2,14 @@
 //!
 //! A test is a function marked `#[test]` (anywhere in the project, with no parameters). It may take
 //! many ticks: `wait` pauses it, like in a `task fn`. A test fails when an assertion fails or when
-//! the server logs an error while it runs.
+//! the server logs an error while it runs. The same works in a `#[scenario]`, which `slab bench`
+//! measures.
 
 import std::*;
 import game::*;
 
 /// Let `ticks` game ticks pass (20 per second), then go on. The number must be written out.
-/// Only works in a `#[test]` or a `task fn`, and not inside a context block (`as`, `at`, `be`..).
+/// Only works in a `#[test]`, a `#[scenario]` or a `task fn`, and not inside a context block (`as`, `at`, `be`..).
 #[intrinsic("wait")]
 pub fn wait(ticks: const int);
 

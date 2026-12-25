@@ -233,6 +233,10 @@ differently. The server's `--realtime` mode is much less exercised than the defa
 problems, with the output of `slab test -v` and the server's `build/test-server/logs/latest.log`, at
 <https://github.com/HeavyLvy/slab/issues>.
 
+## Measuring speed
+
+A test says whether something works. To measure how fast the pack is in real use, write a `#[scenario]` and run `slab bench`: see [Measuring real use](bench.md).
+
 ## What it cannot do yet
 
 There are **no players** on this server, so code that needs one (`@a`, `@p`, inventories, anything a

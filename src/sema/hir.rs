@@ -136,7 +136,8 @@ pub struct FnDef {
     pub std: bool,
     /// A `task fn`: runs a slice per tick; started with `Stmt::Start`.
     pub task: bool,
-    /// A `#[test]` (always also a `task`): only generated for `slab test`.
+    /// A `#[test]` or `#[scenario]` (always also a `task`): only generated for `slab test`
+    /// (tests) or `slab bench` (scenarios, `test_opts.scenario`).
     pub test: bool,
     pub test_opts: TestOpts,
 }
@@ -150,6 +151,8 @@ pub struct TestOpts {
     pub lenient: bool,
     /// Allow only this many commands in one tick while the test runs.
     pub max_commands: Option<u32>,
+    /// `#[scenario]`: measured by `slab bench` instead of run by `slab test`.
+    pub scenario: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]

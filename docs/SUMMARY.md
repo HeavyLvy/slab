@@ -11,6 +11,7 @@
 - [Selectors and macros of your own](guide/reuse.md)
 - [Files in the pack](guide/files.md)
 - [Testing in a real server](guide/testing.md)
+- [Measuring real use](guide/bench.md)
 - [Going deeper]()
   - [Projects and modules](lang/modules.md)
   - [Enums, Option and Result](lang/enums.md)

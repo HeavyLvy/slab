@@ -44,6 +44,19 @@ pub(super) struct TaskCtx {
     loops: Vec<(usize, usize)>,
     /// For a `#[test]`: its name in the `[slab-test] end` line.
     pub test_name: Option<String>,
+    /// For a `#[scenario]`: the local holding the game time of its first tick, so its end can say
+    /// how many ticks it took.
+    pub started_at: Option<String>,
+}
+
+/// `time query gametime` into the Int local `into` (a new one): the ticks the world has run. A
+/// frozen game does not count, a sprint does.
+fn game_time(ok: String, into: String) -> Vec<ir::Stmt> {
+    vec![
+        ir::Stmt::Let { name: ok.clone(), kind: ir::Kind::Int, init: None },
+        ir::Stmt::Let { name: into.clone(), kind: ir::Kind::Int, init: None },
+        ir::Stmt::StoreResult { success: ok, result: into, command: Command::TimeQueryGametime, args: Vec::new() },
+    ]
 }
 
 fn is_loop(s: &h::Stmt) -> bool {
@@ -231,12 +244,21 @@ impl Gen<'_> {
         self.tswitch(next);
     }
 
-    /// What a finished test says, so the test runner knows it is over (nothing for other tasks).
-    pub(super) fn test_end(&self) -> Vec<ir::Stmt> {
-        match self.task.as_ref().and_then(|t| t.test_name.as_ref()) {
-            Some(name) => vec![ir::Stmt::Command(Command::say(format!("[slab-test] end {name}")))],
-            None => Vec::new(),
-        }
+    /// What a finished test says, so the test runner knows it is over (nothing for other tasks). A
+    /// scenario also says how many ticks it took, counting the first and the last:
+    /// `[slab-test] end <fn> after 12 ticks`.
+    pub(super) fn test_end(&mut self) -> Vec<ir::Stmt> {
+        let Some(name) = self.task.as_ref().and_then(|t| t.test_name.clone()) else { return Vec::new() };
+        let Some(start) = self.task.as_ref().and_then(|t| t.started_at.clone()) else { return vec![ir::Stmt::Command(Command::say(format!("[slab-test] end {name}")))] };
+        let (ok, now, ticks) = (self.fresh("bench_ok"), self.fresh("bench_now"), self.fresh("bench_ticks"));
+        let mut out = game_time(ok, now.clone());
+        let spent = ir::Expr::bin(ir::BinOp::Add, ir::Expr::bin(ir::BinOp::Sub, ir::Expr::var(&now), ir::Expr::var(&start)), ir::Expr::Int(1));
+        out.push(ir::Stmt::Let { name: ticks.clone(), kind: ir::Kind::Int, init: Some(spent) });
+        // the text goes straight into the macro's argument: a local for it would be removed again
+        // at every exit of the step function, in every tick
+        let text = ir::Expr::Concat(vec![ir::Expr::Data(Nbt::String(format!("[slab-test] end {name} after "))), ir::Expr::var(&ticks), ir::Expr::Data(Nbt::String(" ticks".to_owned()))]);
+        out.push(ir::Stmt::MacroCommand { command: Command::Say(Arg::Hole(Hole(0))), args: vec![(Hole(0), text)] });
+        out
     }
 
     /// A statement that runs inside the current block, as it would in an ordinary function.
@@ -422,7 +444,13 @@ impl Gen<'_> {
         start_body.push(ir::Stmt::Command(Command::Schedule(Schedule::Function { function: FunctionRef::Id(step.clone()), ticks: 1, mode: None })));
         out.push(ir::Function { name: name.clone(), params, ret: None, body: start_body, entry: None, inline: ir::Inline::Never, keep: true });
 
-        self.task = Some(TaskCtx { state: state.clone(), running: running.clone(), budget: budget.clone(), step, blocks: vec![first_block], cur: 0, dead: false, loops: Vec::new(), test_name: self.hir.fns[idx].test.then(|| self.fn_names[idx].clone()) });
+        // a scenario notes the game time of its first tick, which is the first slice
+        let started_at = self.hir.fns[idx].test_opts.scenario.then(|| self.fresh("bench_start"));
+        if let Some(start) = &started_at {
+            let ok = self.fresh("bench_ok");
+            first_block.splice(0..0, game_time(ok, start.clone()));
+        }
+        self.task = Some(TaskCtx { state: state.clone(), running: running.clone(), budget: budget.clone(), step, blocks: vec![first_block], cur: 0, dead: false, loops: Vec::new(), test_name: self.hir.fns[idx].test.then(|| self.fn_names[idx].clone()), started_at });
         self.tstmts(&f.body.stmts);
         // the end of the body: the task is done
         if !self.task.as_ref().expect("task").dead {

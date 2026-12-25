@@ -77,6 +77,16 @@ pub fn clear_schedule(function: &ResourceLocation) -> String {
     render(Command::Schedule(Schedule::Clear(function.clone())))
 }
 
+/// `schedule function <id> 1t`: runs it in the next tick that is not frozen.
+pub fn schedule(function: &ResourceLocation) -> String {
+    render(Command::Schedule(Schedule::Function { function: FunctionRef::Id(function.clone()), ticks: 1, mode: None }))
+}
+
+/// `save-off`: no automatic save of the world, which could land in a measured tick.
+pub fn save_off() -> String {
+    render(Command::SaveOff)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +103,7 @@ mod tests {
         assert_eq!(c[0], "fill -8 -60 -8 8 3 8 minecraft:air");
         assert_eq!(c[1], "fill -8 -61 -8 8 -61 8 minecraft:grass_block");
         assert_eq!(c[3], "kill @e[type=!minecraft:player]");
+        let f = rl("t:count");
+        assert_eq!((schedule(&f).as_str(), clear_schedule(&f).as_str(), save_off().as_str()), ("schedule function t:count 1t", "schedule clear t:count", "save-off"));
     }
 }

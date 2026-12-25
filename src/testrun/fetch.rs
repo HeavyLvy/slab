@@ -161,6 +161,10 @@ impl Json {
     pub fn text(&self) -> Option<&str> {
         if let Json::Str(s) = self { Some(s) } else { None }
     }
+
+    pub fn num(&self) -> Option<f64> {
+        if let Json::Num(n) = self { Some(*n) } else { None }
+    }
 }
 
 struct JsonParser<'a> {

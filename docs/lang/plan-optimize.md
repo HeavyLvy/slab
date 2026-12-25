@@ -25,6 +25,8 @@ A function that can be run from the game (`#[load]`, `#[tick]`, `#[every]`, and 
 
 ## Step 2: `#[scenario]` and `slab bench`
 
+Done: [Measuring real use](../guide/bench.md). The time is the game's own measurement of `tick sprint`; commands are not counted (the game counts none), so the profiling build of step 3 has to.
+
 A scenario is real use of the pack, to measure instead of to pass or fail.
 
 * `#[scenario] fn name()` is like `#[test]`: it is a task, it may `wait`, and assertions work (a scenario that silently does nothing would measure nothing). `slab test` does not run scenarios; `slab check` checks them.

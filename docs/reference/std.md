@@ -759,7 +759,7 @@ pub fn wait(ticks: const int)
 ```
 
 Let `ticks` game ticks pass (20 per second), then go on. The number must be written out.
-Only works in a `#[test]` or a `task fn`, and not inside a context block (`as`, `at`, `be`..).
+Only works in a `#[test]`, a `#[scenario]` or a `task fn`, and not inside a context block (`as`, `at`, `be`..).
 
 ### `assert`
 

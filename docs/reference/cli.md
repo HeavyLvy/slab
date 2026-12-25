@@ -91,6 +91,29 @@ Builds the project **with its `#[test]` functions**, starts a real Minecraft ser
 
 `$SLAB_CACHE_DIR` moves the folder where the server jar is kept.
 
+## `slab bench`
+
+```text
+slab bench [PATH] [FILTER] [--runs N] [--warmup N] [--minecraft VERSION | --all] [--list] [--timeout SECS] [--seed N]
+                [--java PATH] [--jar PATH] [--accept-eula] [-v]
+```
+
+Builds the project with its `#[scenario]` functions and measures each on a real Minecraft server, as `slab test` runs tests. See [Measuring real use](../guide/bench.md).
+
+| Option | Meaning |
+|---|---|
+| `FILTER` | only the scenarios whose name contains it (with no `PATH`: `slab bench . NAME`) |
+| `--runs N` | measured runs of each scenario (default 10) |
+| `--warmup N` | runs of each scenario before those, not measured (default 5, at least 1) |
+| `--minecraft VERSION` | measure on this game version (default: the newest one `Slab.toml` lists) |
+| `--all` | measure on every version `Slab.toml` lists, one server after the other |
+| `--list` | list the scenarios without running them |
+| `--timeout SECS` | seconds of game time one run may take (default 600) |
+| `--seed N`, `--java PATH`, `--jar PATH`, `--accept-eula` | as for `slab test` |
+| `-v` | show every run, and the server's log of a failed one |
+
+The results are saved in `build/bench/<version>/results.json`, and the next run shows the change.
+
 ## `slab new` and `slab init`
 
 `slab new my_pack` makes a folder with a `Slab.toml`, `src/main.slab` and a `.gitignore`. `slab init` does the same in the current directory, and if it holds a flat project (a `main.slab` at the top) it moves the `.slab` files and the module folders into `src/`.
