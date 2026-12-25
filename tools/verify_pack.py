@@ -17,6 +17,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,15 @@ import urllib.request
 RELEASE = "26.4.1"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(os.environ.get("SLAB_CACHE_DIR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "slab"), "mc")
+
+
+def free_port():
+    """A port nothing listens on now, so that servers of several versions can run at once."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 # Lines that mean "the game rejected our output" (as opposed to ordinary runtime failures
@@ -150,7 +160,8 @@ def main():
         with open(os.path.join(run_dir, "server.properties"), "w") as f:
             f.write("online-mode=false\ngenerate-structures=false\n"
                     "view-distance=2\nsimulation-distance=2\nspawn-protection=0\n"
-                    "function-permission-level=2\nenable-jmx-monitoring=false\nmax-tick-time=-1\n")
+                    "function-permission-level=2\nenable-jmx-monitoring=false\nmax-tick-time=-1\n"
+                    f"server-ip=127.0.0.1\nserver-port={free_port()}\n")
         packs_dir = os.path.join(run_dir, "world", "datapacks")
         os.makedirs(packs_dir)
         name = os.path.basename(pack.rstrip("/"))
