@@ -30,7 +30,7 @@ Then **close the terminal and open a new one** (so it notices the new program) a
 slab --version
 ```
 
-It should print `slab 0.3.0` (or a newer version). That is all: continue with [your first project](#your-first-project).
+It should print `slab 0.4.0` (or a newer version). That is all: continue with [your first project](#your-first-project).
 
 The scripts are short and you can read them first ([install.sh](https://github.com/HeavyLvy/slab/blob/main/install.sh), [install.ps1](https://github.com/HeavyLvy/slab/blob/main/install.ps1)). They install two programs into a folder of your own (`~/.local/bin`, or `%LOCALAPPDATA%\slab\bin` on Windows), and change nothing else; no administrator rights are needed.
 
