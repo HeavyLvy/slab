@@ -43,6 +43,7 @@
 - [Plan: versions, checked commands, faster branches](lang/plan-versions.md)
 - [Plan: faster packs (inlining, slab bench, PGO)](lang/plan-optimize.md)
 - [Plan: dependencies and build commands](lang/plan-packages.md)
+- [Plan: Rust crates for tools that make packs](lang/plan-crates.md)
 
 # Minecraft notes
 
