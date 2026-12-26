@@ -8,7 +8,7 @@ use crate::codegen;
 use crate::commands;
 use crate::ids;
 use crate::cost;
-use crate::datapack::{DataPack, ResourceLocation, TARGETS, Target, Word};
+use crate::datapack::{DataPack, IncludedPack, ResourceLocation, TARGETS, Target, Word};
 use crate::diag::{Diagnostic, Severity, SourceMap};
 use crate::lint;
 use crate::lower;
@@ -46,6 +46,9 @@ pub struct Options {
     pub strict_commands: Option<bool>,
     /// How much to optimize (`--optimize`; default: `[build] optimize` in `Slab.toml`, else normal).
     pub optimize: Option<optimize::Level>,
+    /// Functions that files outside the slab code run by name (the packs of `include-pack`), so
+    /// that they keep their files when they are inlined. [`build`] fills it in.
+    pub named_elsewhere: Vec<ResourceLocation>,
 }
 
 /// A `#[test]` of the built pack.
@@ -434,13 +437,22 @@ pub fn build(entry: &Path, opts: &Options, skip_command: bool) -> Result<Compile
     if !skip_command {
         run_build_command(entry, opts)?;
     }
-    let mut compiled = compile(entry, opts)?;
-    let Some(m) = build_manifest(entry)? else { return Ok(compiled) };
+    let Some(m) = build_manifest(entry)? else { return compile(entry, opts) };
+    let root_file = project::find_root_file(entry).map_err(CompileError::Io)?;
+    let project_dir = project::project_dir(root_file.parent().unwrap_or(Path::new(".")));
+    // read first: the functions of ours that they run must keep their files when inlined
+    let mut packs = Vec::new();
     for path in &m.include_pack {
-        let pack = build_command::read_pack(&compiled.project_dir, path).map_err(|e| {
+        let pack = build_command::read_pack(&project_dir, path).map_err(|e| {
             let skipped = if skip_command && m.build_command.is_some() { " (the build command, which may make it, did not run: --no-build-command)" } else { "" };
             CompileError::Io(format!("{e}{skipped}"))
         })?;
+        packs.push(pack);
+    }
+    let mut opts = opts.clone();
+    opts.named_elsewhere.extend(packs.iter().flat_map(IncludedPack::functions_named));
+    let mut compiled = compile(entry, &opts)?;
+    for pack in packs {
         compiled.pack.include(pack).map_err(CompileError::Io)?;
     }
     Ok(compiled)
@@ -481,7 +493,7 @@ fn generate(loaded: &Loaded, checked: sema::Checked, target: Target, opts: &Opti
     let level = opts.optimize.or(manifest.as_ref().and_then(|m| m.optimize)).unwrap_or_default();
     let generate_and_lower = |gen_opts: &codegen::GenOptions| -> Result<(crate::ir::Program, DataPack, lower::LowerInfo), CompileError> {
         let mut program = codegen::generate(&checked.hir, &namespace, &description, gen_opts).map_err(|errors| CompileError::Source { sources: project.sources.clone(), errors, warnings: checked.warnings.clone() })?;
-        optimize::optimize(&mut program, level).map_err(CompileError::Backend)?;
+        optimize::optimize(&mut program, level, &opts.named_elsewhere).map_err(CompileError::Backend)?;
         let (pack, info) = lower::lower_with_info(&program).map_err(|e| CompileError::Backend(format!("the backend rejected the program: {e}")))?;
         Ok((program, pack, info))
     };

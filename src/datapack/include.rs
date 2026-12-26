@@ -73,6 +73,22 @@ impl IncludedPack {
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }
+
+    /// The functions it runs by name: in the text of its functions and in its function tags. A
+    /// function of our pack named here must keep its file (the inliner leaves out the others).
+    pub fn functions_named(&self) -> Vec<ResourceLocation> {
+        let mut out = Vec::new();
+        for (path, bytes) in &self.files {
+            if path.ends_with(".mcfunction") {
+                super::command::functions_named_in(&String::from_utf8_lossy(bytes), &mut out);
+            } else if function_tag(path).is_some()
+                && let Ok(tag) = Json::parse(&String::from_utf8_lossy(bytes)).and_then(|j| Tag::from_json(&j))
+            {
+                out.extend(tag.values.into_iter().filter_map(|e| match e.id { IdOrTag::Id(id) => Some(id), IdOrTag::Tag(_) => None }));
+            }
+        }
+        out
+    }
 }
 
 /// A path inside a pack must stay inside the folder it is written to.

@@ -124,7 +124,7 @@ Never copied:
 * a `task fn` and a `#[test]`, which run over several ticks;
 * a function with a `return` before its end, or an `unwrap()` that can fail there. In the game `return` ends the whole function it is in, so the copy would end the caller too.
 
-A function whose every call was copied is left out of the pack, unless the game runs it by name: an entry point (`#[load]`, `#[tick]`, `#[every]`), a `pub` function without parameters, which a player can run with `/function`, or a function that a raw command of the pack names (`/execute as @e run function my_pack:open`, `/schedule function ..`), because the game runs those by name too.
+A function whose every call was copied is left out of the pack, unless the game runs it by name: an entry point (`#[load]`, `#[tick]`, `#[every]`), a `pub` function without parameters, which a player can run with `/function`, or a function that a raw command of the pack, or a pack of `include-pack`, names (`/execute as @e run function my_pack:open`, `/schedule function ..`, a function tag), because the game runs those by name too.
 
 `#[inline]` copies a function into every caller whatever its size. On a function that cannot be copied it is an error that says why. `#[inline(never)]` keeps every call a call.
 

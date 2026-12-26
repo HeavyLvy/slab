@@ -1367,18 +1367,26 @@ impl Command {
             Command::Return(Return::Run(c)) => return c.functions_named_in_text(out),
             _ => return,
         };
-        let mut words = text.split_whitespace();
-        while let Some(w) = words.next() {
-            if !w.ends_with("function") {
-                continue;
-            }
-            let Some(next) = words.next() else { break };
-            let id: String = next.trim_start_matches(['"', '\'']).chars().take_while(|c| c.is_ascii_alphanumeric() || "_-.:/".contains(*c)).collect();
-            if id.contains(':') && !next.starts_with('#') && !next[id.len().min(next.len())..].starts_with('$')
-                && let Ok(id) = ResourceLocation::parse(&id)
-            {
-                out.push(id);
-            }
+        functions_named_in(&text, out);
+    }
+}
+
+/// The functions that the text of commands runs by name: the word after each `function`
+/// (`function ns:f`, `schedule function ns:f 1t`, `execute if function ns:f`). Tags (`#ns:t`) and
+/// names with a `$(..)` in them are left out.
+pub fn functions_named_in(text: &str, out: &mut Vec<ResourceLocation>) {
+    let mut words = text.split_whitespace();
+    while let Some(w) = words.next() {
+        if !w.ends_with("function") {
+            continue;
+        }
+        let Some(next) = words.next() else { break };
+        let next = next.trim_start_matches(['"', '\'']);
+        let id: String = next.chars().take_while(|c| c.is_ascii_alphanumeric() || "_-.:/".contains(*c)).collect();
+        if id.contains(':') && !next[id.len()..].starts_with('$')
+            && let Ok(id) = ResourceLocation::parse(&id)
+        {
+            out.push(id);
         }
     }
 }

@@ -8,7 +8,7 @@ Packs should get faster without their author doing anything (inlining), authors 
 
 ## Step 1: inlining and optimization levels
 
-Done: [Inlining](codegen.md#inlining). The limit is 8 commands; a function the game can run by name is an entry point, a `pub` function without parameters, or one that a raw command of the pack names.
+Done: [Inlining](codegen.md#inlining). The limit is 8 commands; a function the game can run by name is an entry point, a `pub` function without parameters, or one that a raw command of the pack or an included pack names.
 
 A call to a small function costs about as much as several commands, and its arguments travel through storage. So the compiler copies a function's commands into the caller instead of calling it when:
 

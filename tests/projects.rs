@@ -329,6 +329,30 @@ fn a_project_for_several_versions() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// An included pack runs functions of ours by name (slab-linux's turbo pack falls back to the
+/// interpreter through `function linux:fast__one`). Inlining copies a function with one caller
+/// into it, but one that an included pack names, in a function or a function tag, keeps its file.
+#[test]
+fn functions_that_an_included_pack_runs_keep_their_files() {
+    let dir = scratch("inclnamed");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("extra/data/other/function")).unwrap();
+    fs::create_dir_all(dir.join("extra/data/other/tags/function")).unwrap();
+    fs::write(dir.join("Slab.toml"), "[project]\nname = \"main\"\n\n[build]\ninclude-pack = [\"extra\"]\n").unwrap();
+    let one = |name: &str| format!("fn {name}() {{ say(\"{name}\"); }}\n");
+    let src = format!("import game::*;\n{}{}{}#[load]\nfn boot() {{ step(); tagged(); alone(); }}\n", one("step"), one("tagged"), one("alone"));
+    fs::write(dir.join("src/main.slab"), src).unwrap();
+    fs::write(dir.join("extra/pack.mcmeta"), "{\"pack\": {\"description\": \"x\", \"pack_format\": 48}}").unwrap();
+    fs::write(dir.join("extra/data/other/function/run.mcfunction"), "execute if score #x other matches 1 run function main:step\n").unwrap();
+    fs::write(dir.join("extra/data/other/tags/function/all.json"), "{\"values\": [\"main:tagged\", \"#main:none\"]}").unwrap();
+    let o = slab(&["build", dir.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let has = |name: &str| dir.join(format!("build/main/data/main/function/{name}.mcfunction")).is_file();
+    assert!(has("step") && has("tagged"), "run by the included pack");
+    assert!(!has("alone"), "named nowhere: copied into `boot` and left out");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A project with a `[build]` command and `include-pack`. The command is slab itself, building another
 /// project into a pack, so it runs on every system without a shell.
 #[test]
