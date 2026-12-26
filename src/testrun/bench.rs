@@ -57,6 +57,8 @@ pub struct Options {
     /// Seconds of game time one run may take (`--timeout`).
     pub timeout: Option<u64>,
     pub seed: Option<i64>,
+    /// `--memory`: gigabytes for the server (else `[test] memory`, else 1).
+    pub memory: Option<u32>,
     /// Show every run, and the server's log of a failed one.
     pub verbose: bool,
     /// The optimization level of the pack (`--optimize`; default: `Slab.toml`, else normal).
@@ -388,7 +390,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
         return Ok(true);
     }
     let plan = Plan { warmup: opts.warmup.unwrap_or(DEFAULT_WARMUP).max(1), runs: opts.runs.unwrap_or(DEFAULT_RUNS).max(1), timeout: Duration::from_secs(opts.timeout.unwrap_or(DEFAULT_TIMEOUT)) };
-    let settings = ServerOptions { java: opts.java.clone(), jar: opts.jar.clone(), accept_eula: opts.accept_eula, seed: opts.seed, port: None, for_player: false, stepped: true, folder: "bench-server" };
+    let settings = ServerOptions { java: opts.java.clone(), jar: opts.jar.clone(), accept_eula: opts.accept_eula, seed: opts.seed, memory: opts.memory, port: None, for_player: false, stepped: true, folder: "bench-server" };
     let began = Instant::now();
     let mut session = Session::start(&compiled, manifest.as_ref(), &settings, |dir, seed| {
         println!(

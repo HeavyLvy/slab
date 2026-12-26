@@ -77,6 +77,10 @@ needs only one pack. The paths start at the project folder and have to stay in i
   `include-pack`, and a function that two of them list is listed once. When one of the tags has
   `"replace": true`, the joined one has it too.
 * A zip can be stored or compressed, as the game reads it, and have more than 65,535 files.
+* The included packs can run functions of your program (`function my_pack:step` in their functions or tags).
+  Those keep their files, also when [inlining](../lang/codegen.md#inlining) copies them into every slab
+  caller. A name with a macro in it (`function my_pack:$(name)`) is not known before the game runs it: mark
+  such functions `pub` (without parameters) or `#[inline(never)]`.
 
 `slab build` says how many files each pack added:
 

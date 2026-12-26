@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::datapack::{Command, FunctionRef, Hole, Nbt, NbtPath, PathNode};
+use crate::datapack::{Command, FunctionRef, Hole, Nbt, NbtPath, PathNode, ResourceLocation};
 use crate::ir::{self, Expr, Function, Inline, Kind, PrintPart, Program, Stmt, VarRef};
 use crate::lower;
 
@@ -39,11 +39,12 @@ impl Level {
 /// into every caller. Measured on slab-lua and slab-linux (docs/lang/codegen.md, "Inlining").
 pub const SMALL: usize = 8;
 
-/// Optimizes the program for `level`.
-pub fn optimize(program: &mut Program, level: Level) -> Result<(), String> {
+/// Optimizes the program for `level`. `named_elsewhere` are functions that files outside the
+/// program run by name (included packs): those of the program keep their files.
+pub fn optimize(program: &mut Program, level: Level, named_elsewhere: &[ResourceLocation]) -> Result<(), String> {
     match level {
         Level::None => Ok(()),
-        Level::Normal => inline(program),
+        Level::Normal => inline(program, named_elsewhere),
     }
 }
 
@@ -252,7 +253,19 @@ fn named_in_commands(program: &Program) -> HashSet<String> {
     for f in &program.functions {
         each_command(&f.body, &mut add);
     }
-    program.uninstall.iter().for_each(add);
+    program.uninstall.iter().for_each(&mut add);
+    // and the ones a command written as text names, which the game also runs by name
+    let mut by_text = |c: &Command| {
+        let mut named = Vec::new();
+        c.functions_named_in_text(&mut named);
+        for id in named.into_iter().filter(|id| id.namespace() == program.namespace) {
+            out.insert(id.path().to_owned());
+        }
+    };
+    for f in &program.functions {
+        each_command(&f.body, &mut by_text);
+    }
+    program.uninstall.iter().for_each(by_text);
     out
 }
 
@@ -592,7 +605,7 @@ impl Inliner<'_> {
 }
 
 /// Copies functions into the function they are called from, the callees first.
-fn inline(program: &mut Program) -> Result<(), String> {
+fn inline(program: &mut Program, named_elsewhere: &[ResourceLocation]) -> Result<(), String> {
     let n = program.functions.len();
     let index: HashMap<String, usize> = program.functions.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
     let direct: Vec<Vec<usize>> = program.functions.iter().map(|f| calls_in(&f.body).iter().filter_map(|c| index.get(*c).copied()).collect()).collect();
@@ -641,7 +654,8 @@ fn inline(program: &mut Program) -> Result<(), String> {
             }
         }
     }
-    let named = named_in_commands(program);
+    let mut named = named_in_commands(program);
+    named.extend(named_elsewhere.iter().filter(|id| id.namespace() == program.namespace).map(|id| id.path().to_owned()));
     let mut decided = vec![None; n];
     let mut errors = Vec::new();
     for i in order {

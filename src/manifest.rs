@@ -29,6 +29,7 @@
 //! timeout = 60                # seconds one test may take
 //! seed = 0                    # the world seed of the test server
 //! strict-commands = false     # true: tests fail when a command whose result they ignore fails
+//! memory = 1                  # gigabytes of memory for the test server
 //!
 //! [dependencies]
 //! lua = { path = "../slab-lua" }   # another slab project, compiled into this pack (docs/lang/modules.md)
@@ -83,6 +84,8 @@ pub struct Manifest {
     pub test_seed: Option<i64>,
     /// `[test] strict-commands`: every test fails when a command whose result it ignores fails.
     pub test_strict: Option<bool>,
+    /// `[test] memory`: gigabytes of memory for the test server (default 1).
+    pub test_memory: Option<u32>,
     /// `[dependencies]`, in the order they are written.
     pub dependencies: Vec<Dependency>,
 }
@@ -249,6 +252,13 @@ impl Manifest {
                 ("test", "seed") => {
                     let Value::Int(n) = value else { return Err(at(format!("`seed` must be a number, not {}", value.kind()))) };
                     m.test_seed = Some(n);
+                }
+                ("test", "memory") => {
+                    let Value::Int(n) = value else { return Err(at(format!("`memory` must be a number of gigabytes, not {}", value.kind()))) };
+                    if !(1..=64).contains(&n) {
+                        return Err(at("`memory` must be between 1 and 64 gigabytes".into()));
+                    }
+                    m.test_memory = Some(n as u32);
                 }
                 ("test", "timeout") => {
                     let Value::Int(n) = value else { return Err(at(format!("`timeout` must be a number, not {}", value.kind()))) };

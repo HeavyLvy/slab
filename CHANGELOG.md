@@ -9,12 +9,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Upgrading from 0.3
 
 - **Objectives of modules other than `main` have the pack's namespace in front**: `objective points` in `maps/arena.slab` of the pack `my_game` was `maps__arena_points` and is now `my_game.maps__arena_points`, so two packs with a module of the same name no longer share it. slab's own code uses the new name; a raw command (`run_command` or a `/` line) that names the old one has to be changed, as does a tool outside slab that does. Objectives declared in `main.slab` keep their names.
-- **A function that is copied into every caller no longer has a file of its own** ([inlining](docs/lang/codegen.md#inlining)), so `/function my_pack:name` from the chat, a command block or another pack stops working for it. Entry points and `pub` functions without parameters keep their files. For any other function you call that way, mark it `pub` or `#[inline(never)]`, or build with `optimize = "none"`. Of the 0.3 examples, 42 functions of `e2e` (such as `branch_test`, which only `world_test` calls) went this way; slab-lua builds and passes its tests unchanged.
+- **A function that is copied into every caller no longer has a file of its own** ([inlining](docs/lang/codegen.md#inlining)), so `/function my_pack:name` from the chat, a command block or another pack stops working for it. Entry points, `pub` functions without parameters and functions that a raw command of the pack or a pack of `include-pack` names (`/execute .. run function my_pack:name`) keep their files. For any other function you call that way, mark it `pub` or `#[inline(never)]`, or build with `optimize = "none"`. Of the 0.3 examples, 42 functions of `e2e` (such as `branch_test`, which only `world_test` calls) went this way; slab-lua builds and passes its tests unchanged.
 
 ### Projects
 
 - **Build commands**, like a `build.rs`: `command = ["tools/make.sh", "build/extra.zip"]` under `[build]` in `Slab.toml` runs a program in the project folder before `slab build` and `slab test` (never `slab check` or the editor). It gets `SLAB_MINECRAFT`, `SLAB_PROJECT` and `SLAB_OUT`. With `inputs = ["images"]` it runs again only when something there changed. `--no-build-command` skips it. See [Packs made by other programs](https://heavylvy.github.io/slab/guide/build-commands.html).
 - **`include-pack = ["build/extra.zip"]`** puts the files of other data packs, folders or zips, into the pack, so a world needs only one. Function tags such as `load.json` are joined; any other file that two of them have is an error that names both.
+- **`memory = 3`** under `[test]`, or `--memory 3`, gives the server of `slab test` and `slab bench` 3 gigabytes instead of 1, for big packs.
 - Zips with more than 65,535 files: `--zip` writes them, and slab reads them (also for `slab mods`). Before, it stopped with a panic, or read only the first 65,535 files of a jar.
 
 ### Language and library
@@ -28,6 +29,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A command longer than the 2,000,000 characters the game reads is an error. Its function used to be missing in the game.
 - Long lists in the code no longer make the compiler slow: 262,144 numbers on one line took 27 seconds to check, now 0.2.
+- Nobody could join the server of `slab test --serve` or `--hold`: newer servers turn their white list on by default, and it was empty. It is off now.
 
 ## [0.3.0] - 2026-12-24
 
