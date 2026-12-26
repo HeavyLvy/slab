@@ -1827,6 +1827,16 @@ fn boot() {
     }
 
     #[test]
+    fn functions_named_in_raw_commands_keep_their_files() {
+        // `helper` and `other` have one call each, so they are copied into it; the raw commands
+        // name them too, and the game runs those by name
+        let c = build(&[("main.slab", "import game::*;\nfn helper() { say(\"a\"); }\nfn other() { say(\"b\"); }\nfn gone() { say(\"c\"); }\npub fn go() { helper(); other(); gone(); /execute as @e[type=interaction] on target run function t:helper; /schedule function t:other 1t; }")]);
+        let has = |name: &str| c.pack.function(&ResourceLocation::parse(name).unwrap()).is_some();
+        assert!(has("t:helper") && has("t:other"), "named in raw commands");
+        assert!(!has("t:gone"), "named nowhere: copied into its caller and left out");
+    }
+
+    #[test]
     fn objectives_of_modules_have_the_namespace_in_front() {
         let c = build(&[("main.slab", "import maps::arena; objective kills = \"dummy\"; fn f() { arena::points[\"#a\"] = 1; kills[\"#a\"] = 2; }"), ("maps/arena.slab", "pub objective points = \"dummy\";")]);
         let init = fn_text(&c, "t:_init");

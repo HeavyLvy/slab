@@ -252,7 +252,19 @@ fn named_in_commands(program: &Program) -> HashSet<String> {
     for f in &program.functions {
         each_command(&f.body, &mut add);
     }
-    program.uninstall.iter().for_each(add);
+    program.uninstall.iter().for_each(&mut add);
+    // and the ones a command written as text names, which the game also runs by name
+    let mut by_text = |c: &Command| {
+        let mut named = Vec::new();
+        c.functions_named_in_text(&mut named);
+        for id in named.into_iter().filter(|id| id.namespace() == program.namespace) {
+            out.insert(id.path().to_owned());
+        }
+    };
+    for f in &program.functions {
+        each_command(&f.body, &mut by_text);
+    }
+    program.uninstall.iter().for_each(by_text);
     out
 }
 

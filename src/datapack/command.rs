@@ -1355,6 +1355,35 @@ impl Command {
 }
 
 impl Command {
+    /// Functions named after `function` in text the compiler does not read: a raw `/` line, a
+    /// literal `run_command`, the text of a macro line (`execute as @e run function ns:f`). The
+    /// game runs them by name, so they must keep their files. A name with a `$(..)` in it is not
+    /// known until the game runs it, and is left out.
+    pub fn functions_named_in_text(&self, out: &mut Vec<ResourceLocation>) {
+        let text = match self {
+            Command::Raw(s) | Command::Run(Arg::Lit(s)) => s.clone(),
+            Command::Macro(m) => m.pieces.iter().map(|p| match p { MacroPiece::Text(t) => t.as_str(), MacroPiece::Var(_) => "$" }).collect(),
+            Command::Execute(e) => return e.run.iter().for_each(|r| r.functions_named_in_text(out)),
+            Command::Return(Return::Run(c)) => return c.functions_named_in_text(out),
+            _ => return,
+        };
+        let mut words = text.split_whitespace();
+        while let Some(w) = words.next() {
+            if !w.ends_with("function") {
+                continue;
+            }
+            let Some(next) = words.next() else { break };
+            let id: String = next.trim_start_matches(['"', '\'']).chars().take_while(|c| c.is_ascii_alphanumeric() || "_-.:/".contains(*c)).collect();
+            if id.contains(':') && !next.starts_with('#') && !next[id.len().min(next.len())..].starts_with('$')
+                && let Ok(id) = ResourceLocation::parse(&id)
+            {
+                out.push(id);
+            }
+        }
+    }
+}
+
+impl Command {
     /// Predicates that must exist when this command is parsed: `execute if predicate <id>`
     /// is resolved at load time, so a missing one rejects the whole function. (Selector
     /// `predicate=` arguments resolve later, at run time.)
