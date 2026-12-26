@@ -1,6 +1,6 @@
 # Plan: Rust crates for tools that make packs
 
-Status: **planned, not started** (for slab 0.5). Each step is its own pull request.
+Status: **planned, not started** (for slab 0.5, see the [roadmap](../roadmap.md)). Each step is its own pull request.
 
 A pack often needs code that a program writes: slab-linux translates the code Linux runs into 68,000
 functions. Today that program is Python and C (`tools/translate.py`, `tools/emulator.c`), it writes
@@ -112,12 +112,11 @@ The crates take the generated code out of Python and C. These features are the o
 slab-linux had to write as raw `/` commands, or work around, because slab could not say it. Ranked
 by how much they would have helped, most first:
 
-1. **Bit operators** (`&`, `|`, `^`, `<<`, `>>`, `!` on `int`). A RISC-V CPU is mostly bit work; today
-   each is a loop of halvings or a lookup made by `tools/make_bits.py`. slab can lower them to the
-   fastest scoreboard form per operator and constant (a shift by a constant is one multiply or
-   divide), so the program says what it means and the generated tables go away.
-2. **`u32`**: unsigned 32-bit numbers with wrapping `+ - *`, unsigned `/ %` and `<`. Registers and
-   addresses are unsigned; slab-linux does the sign fix-ups by hand at every compare and divide.
+1. **Bit operators** (`&`, `|`, `^`, `<<`, `>>`, `!`). A RISC-V CPU is mostly bit work; today AND, OR
+   and XOR are one `/compute` formula of about 170 parts that `tools/make_bits.py` found by search,
+   only on 26.3+. Plan: [bit operators and `u32`](plan-bits-u32.md).
+2. **`u32`**: unsigned 32-bit numbers. Registers and addresses are unsigned; slab-linux fixes signs by
+   hand at compares and divides. Plan: [bit operators and `u32`](plan-bits-u32.md).
 3. **Text components and entity data as values**: a `Text` type (`text("pc ").bold() + score(pc)`)
    that `tellraw`, `title`, item names, books and signs take, and typed reads and writes of entity
    and block data. Most of slab-linux's raw `/tellraw` and `/data` lines are these.
@@ -128,8 +127,7 @@ by how much they would have helped, most first:
 6. **The names in the built pack**: done by `slab inspect names` and `slab-build` above.
 7. Already in 0.4: `include_words!`, build commands, `slab bench`.
 
-Each is its own pull request with its own short plan (`plan-bits.md`, `plan-u32.md`, ...) written
-when it starts. After each, the slab-linux code that worked around it moves to the feature, and the
+Each is its own pull request; where they come in the order is on the [roadmap](../roadmap.md). After each, the slab-linux code that worked around it moves to the feature, and the
 game test runs before and after.
 
 ## Steps
