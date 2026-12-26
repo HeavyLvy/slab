@@ -36,11 +36,12 @@ test options (needs Java 25+; the server is downloaded once from Mojang):
   --hold                 after the tests, keep the server running for you, with a console
   --serve                start the server with the pack and no tests, for you to join and use
   --port N               the server port (--hold/--serve use 25565 when it is free)
+  --memory N             gigabytes of memory for the server (default 1, or [test] memory)
   --optimize LEVEL       build the pack with this optimization level (none or normal, as for build)
   --no-build-command     do not run the command of [build] in Slab.toml
   -v, --verbose          show the server log of every test
 
-bench options (and --accept-eula, --java, --jar, --seed, --optimize, --no-build-command and -v of test):
+bench options (and --accept-eula, --java, --jar, --seed, --memory, --optimize, --no-build-command and -v of test):
   --runs N               measured runs of each scenario (default 10)
   --warmup N             runs of each scenario before those, not measured (default 5, at least 1)
   --timeout SECS         seconds of game time one run may take (default 600)
@@ -442,6 +443,7 @@ fn test(args: &[String]) -> ExitCode {
                 Ok(())
             }
             "--seed" => value("a number").and_then(|v| v.parse::<i64>().map_err(|_| format!("`--seed` needs a whole number, not `{v}`"))).map(|v| opts.seed = Some(v)),
+            "--memory" => value("gigabytes").and_then(|v| v.parse::<u32>().ok().filter(|n| (1..=64).contains(n)).ok_or_else(|| format!("`--memory` needs gigabytes from 1 to 64, not `{v}`"))).map(|v| opts.memory = Some(v)),
             "--port" => value("a port number").and_then(|v| v.parse::<u16>().ok().filter(|p| *p >= 1024).ok_or_else(|| format!("`--port` needs a port from 1024 to 65535, not `{v}`"))).map(|v| opts.port = Some(v)),
             "--filter" => value("some text").map(|v| opts.filter = Some(v)),
             "--optimize" => value("a level").and_then(|v| optimize_level(&v)).map(|v| opts.optimize = Some(v)),
@@ -542,6 +544,7 @@ fn bench(args: &[String]) -> ExitCode {
             "--warmup" => value("a number").and_then(|v| count(v, 1)).map(|n| opts.warmup = Some(n)),
             "--filter" => value("some text").map(|v| opts.filter = Some(v)),
             "--seed" => value("a number").and_then(|v| v.parse::<i64>().map_err(|_| format!("`--seed` needs a whole number, not `{v}`"))).map(|v| opts.seed = Some(v)),
+            "--memory" => value("gigabytes").and_then(|v| v.parse::<u32>().ok().filter(|n| (1..=64).contains(n)).ok_or_else(|| format!("`--memory` needs gigabytes from 1 to 64, not `{v}`"))).map(|v| opts.memory = Some(v)),
             "--java" => value("a path").map(|v| opts.java = Some(PathBuf::from(v))),
             "--jar" => value("a path").map(|v| opts.jar = Some(PathBuf::from(v))),
             "--timeout" => value("a number of seconds").and_then(|v| v.parse::<u64>().ok().filter(|n| *n >= 1).ok_or_else(|| format!("`--timeout` needs a whole number of seconds, not `{v}`"))).map(|v| opts.timeout = Some(v)),

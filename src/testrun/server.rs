@@ -16,9 +16,11 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start(java: &Path, jar: &Path, dir: &Path) -> Result<Server, String> {
+    /// Starts the server with `memory_gb` gigabytes of heap.
+    pub fn start(java: &Path, jar: &Path, dir: &Path, memory_gb: u32) -> Result<Server, String> {
         let mut child = Command::new(java)
-            .args(["-Xmx1G", "-XX:+UseSerialGC", "-jar"])
+            .arg(format!("-Xmx{memory_gb}G"))
+            .args(["-XX:+UseSerialGC", "-jar"])
             .arg(jar)
             .arg("--nogui")
             .current_dir(dir)

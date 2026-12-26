@@ -55,6 +55,8 @@ pub struct Options {
     pub verbose: bool,
     /// The world seed (`--seed`, `[test] seed`; default 0).
     pub seed: Option<i64>,
+    /// `--memory`: gigabytes for the server (else `[test] memory`, else 1).
+    pub memory: Option<u32>,
     /// Every test is strict about failed commands (`--strict-commands`).
     pub strict_commands: bool,
     /// Let game time pass by itself instead of stepping it (`--realtime`).
@@ -246,7 +248,7 @@ pub fn run(opts: &Options) -> Result<bool, String> {
     }
 
     let timeout = Duration::from_secs(opts.timeout.or_else(|| manifest.as_ref().and_then(|m| m.test_timeout).map(|t| t as u64)).unwrap_or(60));
-    let settings = ServerOptions { java: opts.java.clone(), jar: opts.jar.clone(), accept_eula: opts.accept_eula, seed: opts.seed, port: opts.port, for_player: holding, stepped: !opts.realtime, folder: "test-server" };
+    let settings = ServerOptions { java: opts.java.clone(), jar: opts.jar.clone(), accept_eula: opts.accept_eula, seed: opts.seed, memory: opts.memory, port: opts.port, for_player: holding, stepped: !opts.realtime, folder: "test-server" };
     let mode = if opts.realtime { "real time" } else { "stepped time" };
     let mut session = Session::start(&compiled, manifest.as_ref(), &settings, |dir, seed| {
         println!(
@@ -301,6 +303,8 @@ pub struct ServerOptions {
     pub accept_eula: bool,
     /// `--seed`; else `[test] seed`, else 0.
     pub seed: Option<i64>,
+    /// `--memory`, in gigabytes; else `[test] memory`, else 1.
+    pub memory: Option<u32>,
     /// `--port`; else a free one (25565 when someone is going to connect and it is free).
     pub port: Option<u16>,
     /// Someone is going to join the server (`--hold`, `--serve`).
@@ -351,7 +355,8 @@ impl Session {
         prepare_server_dir(&dir, compiled, accepted || from_cache, seed, port, o.for_player)?;
         announce(&dir, seed);
 
-        let mut server = Server::start(&java, &jar, &dir)?;
+        let memory = o.memory.or_else(|| manifest.and_then(|m| m.test_memory)).unwrap_or(1);
+        let mut server = Server::start(&java, &jar, &dir, memory)?;
         let (startup, up) = server.read_until(Duration::from_secs(180), |l| message(l).starts_with("Done ("));
         if !up {
             return Err(format!("the server did not start:\n{}", startup.iter().rev().take(15).rev().cloned().collect::<Vec<_>>().join("\n")));
@@ -431,8 +436,9 @@ fn prepare_server_dir(dir: &Path, compiled: &compile::Compiled, eula: bool, seed
          pause-when-empty-seconds=-1\nenable-status={for_player}\n"
     );
     if for_player {
-        // someone is going to walk around in it
-        props.push_str("gamemode=creative\nforce-gamemode=true\nallow-flight=true\n");
+        // someone is going to walk around in it; newer servers turn the white list on by default,
+        // and it is empty
+        props.push_str("gamemode=creative\nforce-gamemode=true\nallow-flight=true\nwhite-list=false\n");
     }
     std::fs::write(dir.join("server.properties"), props).map_err(io)?;
     let pack_dir = dir.join("world").join("datapacks").join(&compiled.namespace);

@@ -67,7 +67,7 @@ Reads the [ids of your mods](../lang/ids.md#mods-and-other-data-packs) from thei
 ## `slab test`
 
 ```text
-slab test [PATH] [--minecraft VERSION | --all] [--filter TEXT] [--list] [--timeout SECS] [--seed N] [--strict-commands] [--realtime] [--hold | --serve] [--port N]
+slab test [PATH] [--minecraft VERSION | --all] [--filter TEXT] [--list] [--timeout SECS] [--seed N] [--strict-commands] [--realtime] [--hold | --serve] [--port N] [--memory N]
                [--java PATH] [--jar PATH] [--accept-eula] [--no-build-command] [-v]
 ```
 
@@ -87,6 +87,7 @@ Builds the project **with its `#[test]` functions**, starts a real Minecraft ser
 | `--hold` | after the tests, keep the server running for you, with a console |
 | `--serve` | start the server with your pack and no tests, for you to join and use |
 | `--port N` | the server port (with `--hold`/`--serve`, 25565 when it is free) |
+| `--memory N` | gigabytes of memory for the server (default 1, or `memory` under `[test]`); a big pack, such as one that runs Linux, needs more |
 | `--no-build-command` | do not run the `command` of `[build]` in `Slab.toml` (which `slab test` runs, like `slab build`) |
 | `--java PATH` | the Java to run the server with (default: `$JAVA`, `$JAVA_HOME`, then `java` on `PATH`) |
 | `--jar PATH` | use this server jar instead of the downloaded one (or `$SLAB_SERVER_JAR`) |
@@ -114,7 +115,7 @@ Builds the project with its `#[scenario]` functions and measures each on a real 
 | `--list` | list the scenarios without running them |
 | `--timeout SECS` | seconds of game time one run may take (default 600) |
 | `--optimize LEVEL` | build the pack with this optimization level (`none` or `normal`), to measure what it gains |
-| `--seed N`, `--java PATH`, `--jar PATH`, `--accept-eula`, `--no-build-command` | as for `slab test` |
+| `--seed N`, `--memory N`, `--java PATH`, `--jar PATH`, `--accept-eula`, `--no-build-command` | as for `slab test` |
 | `-v` | show every run, and the server's log of a failed one |
 
 The results are saved in `build/bench/<version>/results.json`, and the next run shows the change.

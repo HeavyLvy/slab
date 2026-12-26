@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - **Build commands**, like a `build.rs`: `command = ["tools/make.sh", "build/extra.zip"]` under `[build]` in `Slab.toml` runs a program in the project folder before `slab build` and `slab test` (never `slab check` or the editor). It gets `SLAB_MINECRAFT`, `SLAB_PROJECT` and `SLAB_OUT`. With `inputs = ["images"]` it runs again only when something there changed. `--no-build-command` skips it. See [Packs made by other programs](https://heavylvy.github.io/slab/guide/build-commands.html).
 - **`include-pack = ["build/extra.zip"]`** puts the files of other data packs, folders or zips, into the pack, so a world needs only one. Function tags such as `load.json` are joined; any other file that two of them have is an error that names both.
+- **`memory = 3`** under `[test]`, or `--memory 3`, gives the server of `slab test` and `slab bench` 3 gigabytes instead of 1, for big packs.
 - Zips with more than 65,535 files: `--zip` writes them, and slab reads them (also for `slab mods`). Before, it stopped with a panic, or read only the first 65,535 files of a jar.
 
 ### Language and library
@@ -28,6 +29,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A command longer than the 2,000,000 characters the game reads is an error. Its function used to be missing in the game.
 - Long lists in the code no longer make the compiler slow: 262,144 numbers on one line took 27 seconds to check, now 0.2.
+- Nobody could join the server of `slab test --serve` or `--hold`: newer servers turn their white list on by default, and it was empty. It is off now.
 
 ## [0.3.0] - 2026-12-24
 
