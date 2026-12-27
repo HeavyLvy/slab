@@ -40,9 +40,12 @@
 - [Code generation](lang/codegen.md)
 - [The intermediate representation](lang/ir.md)
 - [Memory and cleanup](lang/memory.md)
+- [Roadmap](roadmap.md)
 - [Plan: versions, checked commands, faster branches](lang/plan-versions.md)
 - [Plan: faster packs (inlining, slab bench, PGO)](lang/plan-optimize.md)
 - [Plan: dependencies and build commands](lang/plan-packages.md)
+- [Plan: Rust crates for tools that make packs](lang/plan-crates.md)
+- [Plan: bit operators and u32](lang/plan-bits-u32.md)
 
 # Minecraft notes
 
